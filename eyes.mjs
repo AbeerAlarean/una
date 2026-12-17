@@ -150,6 +150,7 @@ function firstOk(w) {
     case 'git': return gitOk(args);
     case 'gh': return ghOk(args);
     case 'curl': return curlOk(args);
+    case 'node': return args.length >= 1 && CHECK_SCRIPT.test(args[0]);
     case 'find': return !args.some((x) => /^-(exec|execdir|delete|ok|okdir|fprint|fprint0|fprintf|fls)$/.test(x));
     case 'date': return !args.some((x) => x === '-s' || x === '--set' || x.startsWith('--set=') || /^-[a-z]*s/.test(x));
     case 'lsof': return args.some((x) => x.startsWith('-i')) && !args.includes('-c');
@@ -158,7 +159,9 @@ function firstOk(w) {
   }
 }
 
-const ALLOWED_LOOKS = 'ls, cat, head, tail, grep, rg, find, git log/show/diff/status/branch, gh pr view/list/checks/diff, gh run view/list, gh api GET, curl GET';
+const ALLOWED_LOOKS = 'ls, cat, head, tail, grep, rg, find, git log/show/diff/status/branch, gh pr view/list/checks/diff, gh run view/list, gh api GET, curl GET, node ~/Documents/10x/scripts/checks/<check>.cjs';
+// the hub's tested read-only check scripts (scripts/checks/README.md): una runs them herself in 1–2 min instead of briefing a worker
+const CHECK_SCRIPT = /^(?:~|\/Users\/[^/\s]+)\/Documents\/10x\/scripts\/checks\/[a-z][a-z0-9-]*\.cjs$/;
 
 function pipelineWhy(segs) {
   if (segs.some((s) => s.length === 0)) return 'empty command or pipe segment';

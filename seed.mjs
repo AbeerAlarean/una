@@ -1,8 +1,8 @@
-// Seeds and re-syncs una's mind (the hub's own notes) into the person's TrueMemory mind (TM_MIND_ID, else the mind named "una").
+// Seeds and re-syncs the mind (hub notes) into the person's TrueMemory.
 // decisions.md is NOT sent as memory any more: decisions reach TrueMemory only through remember() in the one shape
-// (Project · Feature: what. Why: why. (Month YYYY)); see memshape.mjs.
-//   npm run seed          dry run: prints the plan and writes mind/tm-seed-plan.md
-//   npm run seed:apply    uploads (idempotent: unchanged files skip, changed files are replaced)
+// (Project › Feature: what because why (Month YYYY).); see memshape.mjs and reseed-memory.mjs.
+//   node seed.mjs            dry run: prints the plan and writes mind/tm-seed-plan.md
+//   node seed.mjs --apply    uploads (idempotent: unchanged files skip, changed files are replaced)
 // The pure helpers below are tested without network (seed.test.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as tm from './tm.mjs';
 
-export const HUB = process.env.HUB_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'hub');
+export const HUB = process.env.HUB_DIR || path.join(process.env.HOME || '', 'Documents', '10x');
 export const MAX_PACK_BYTES = 200 * 1024;
 const MAX_EPISODE_CHARS = 45000; // the route allows 50,000 per episode
 const MAX_BATCH_EPISODES = 50;
@@ -25,7 +25,7 @@ export function packNames(repoFiles, historyFiles) {
   return [
     ...repoFiles.filter((f) => f.endsWith('.md')).sort().map((f) => ({ name: `project-${md(f)}.md`, rel: `mind/repos/${f}` })),
     ...historyFiles.filter((f) => f.endsWith('.md')).sort().map((f) => ({ name: `history-${md(f)}.md`, rel: `history/${f}` })),
-    { name: 'how-i-work.md', rel: 'mind/agreement.md' },
+    { name: `how-${tm.OWNER_SLUG}-works.md`, rel: 'mind/agreement.md' },
     { name: 'una-lessons.md', rel: 'mind/lessons.md' },
     { name: 'done.md', rel: 'mind/done.md' },
   ];
@@ -38,7 +38,7 @@ export function diffSync(sources, map = {}) {
     const bytes = Buffer.byteLength(s.text || '');
     if (!s.text || !s.text.trim()) { out.skipped.push({ ...s, bytes, why: 'empty' }); continue; }
     if (bytes > MAX_PACK_BYTES) { out.skipped.push({ ...s, bytes, why: `over ${Math.round(MAX_PACK_BYTES / 1024)} KB` }); continue; }
-    const prev = map[s.name];
+    const prev = syncedPack(map, s.name);
     const sha = sha256(s.text);
     if (!prev || !prev.packId) out.upload.push({ ...s, bytes, sha });
     else if (prev.sha256 === sha) out.unchanged.push({ ...s, bytes, sha });
@@ -109,6 +109,11 @@ export function chunkEpisodes(texts, maxCount = MAX_BATCH_EPISODES, maxBytes = M
 
 // ── sync map on disk ──
 const mapFile = (hub = HUB) => path.join(hub, 'mind', 'tm-sync.json');
+// Legacy entries point to packs in the previous mind and never qualify for deletion or reuse.
+export function syncedPack(map, name) {
+  const entry = map[name];
+  return entry?.mindId === tm.MIND_ID ? entry : undefined;
+}
 export function loadMap(hub = HUB) {
   try { return JSON.parse(fs.readFileSync(mapFile(hub), 'utf8')); } catch { return {}; }
 }
@@ -149,7 +154,7 @@ export function planMarkdown(plan, applied = false) {
   return [
     `# TrueMemory seed plan${applied ? ' (applied)' : ' (dry run)'}`,
     '',
-    `Generated ${new Date().toISOString()}. Knowledge goes into the "${tm.BRAIN_NAME}" brain of your una mind; memories go to agent "${tm.AGENT_ID}" (type document).`,
+    `Generated ${new Date().toISOString()}. Knowledge goes into the "${tm.BRAIN_NAME}" brain of the mind (${tm.MIND_ID}).`,
     '',
     `## Knowledge packs — ${f.upload.length} to upload, ${f.replace.length} to replace, ${f.unchanged.length} unchanged, ${f.skipped.length} skipped`,
     ...f.upload.map((x) => row(x, 'upload')),
@@ -160,7 +165,7 @@ export function planMarkdown(plan, applied = false) {
     `## Memories (decisions.md)`,
     `- Not synced: decisions.md (${plan.decisions.total} entries, latest ${plan.decisions.lastEntryDate || 'n/a'}) is no longer sent as raw memory. Decisions reach TrueMemory only through remember(), in the one shape.`,
     '',
-    'Run `npm run seed:apply` to upload. Re-running is safe: unchanged files are skipped.',
+    'Run `node seed.mjs --apply` to upload. Re-running is safe: unchanged files are skipped.',
     '',
   ].join('\n');
 }
@@ -173,14 +178,14 @@ export function saveKnowledge(name, markdown, { hub = HUB, rel } = {}) {
     if (Buffer.byteLength(markdown) > MAX_PACK_BYTES) throw new tm.TmError('The note is over 200 KB — split it.');
     const map = loadMap(hub);
     const sha = sha256(markdown);
-    const prev = map[name];
+    const prev = syncedPack(map, name);
     if (prev?.packId && prev.sha256 === sha) return { name, packId: prev.packId, status: 'unchanged' };
     const { brainId } = await tm.ensureBrain();
-    if (prev?.packId) await tm.deletePack(prev.packId);
     const up = await tm.uploadNote(name, markdown, { brainId });
     const fresh = loadMap(hub);
-    fresh[name] = { packId: up.packId, sha256: sha, uploadedAt: new Date().toISOString(), ...(rel ? { source: rel } : {}) };
+    fresh[name] = { mindId: tm.MIND_ID, packId: up.packId, sha256: sha, uploadedAt: new Date().toISOString(), ...(rel ? { source: rel } : {}) };
     saveMap(fresh, hub);
+    if (prev?.packId && prev.packId !== up.packId) await tm.deletePack(prev.packId).catch(() => {});
     return { name, packId: up.packId, status: prev?.packId ? 'replaced' : 'uploaded' };
   });
 }
@@ -194,11 +199,11 @@ export function applySync({ hub = HUB, log = () => {} } = {}) {
     for (const kind of ['upload', 'replace']) {
       for (const f of plan.files[kind]) {
         try {
-          if (kind === 'replace') await tm.deletePack(f.oldPackId);
           const up = await tm.uploadNote(f.name, f.text, { brainId });
           const map = loadMap(hub);
-          map[f.name] = { packId: up.packId, sha256: f.sha, uploadedAt: new Date().toISOString(), source: f.rel };
+          map[f.name] = { mindId: tm.MIND_ID, packId: up.packId, sha256: f.sha, uploadedAt: new Date().toISOString(), source: f.rel };
           saveMap(map, hub);
+          if (f.oldPackId && f.oldPackId !== up.packId) await tm.deletePack(f.oldPackId).catch(() => {});
           result[kind === 'upload' ? 'uploaded' : 'replaced']++;
           log(`${kind} ${f.name} ok`);
         } catch (err) {
@@ -207,7 +212,8 @@ export function applySync({ hub = HUB, log = () => {} } = {}) {
         }
       }
     }
-    result.packIds = Object.keys(loadMap(hub)).filter((k) => k !== 'decisions').length;
+    const syncMap = loadMap(hub);
+    result.packIds = Object.keys(syncMap).filter((k) => syncedPack(syncMap, k)).length;
     return result;
   });
 }

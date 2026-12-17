@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseWorktreeList, parseRemote, parseLsofCwd, parseLsofListen, processesIn, meaningfulChanges, pickPr, classify, matchesTask, diffClosed, codeDir, keptNote, buildReport, removeWorktree, runCleanup, ANCESTOR_MIN_IDLE_MS } from './cleanup.mjs';
+import { parseWorktreeList, parseRemote, parseLsofCwd, parseLsofListen, processesIn, meaningfulChanges, pickPr, classify, matchesTask, diffClosed, keptNote, buildReport, removeWorktree, runCleanup, ANCESTOR_MIN_IDLE_MS } from './cleanup.mjs';
 
 const DAY = 24 * 3600 * 1000;
 const base = (o = {}) => ({ isMain: false, missing: false, branch: 'feat/x', pr: { number: 7, state: 'MERGED', headInPr: true }, mergedIntoMain: false, dirty: [], unpushed: 0, procs: [], idleMs: DAY, ...o });
@@ -16,19 +16,19 @@ test('porcelain list parses main, branch, detached and prunable entries', () => 
   assert.equal(l[3].prunable, true);
 });
 test('remote urls', () => {
-  assert.equal(parseRemote('git@github.com:acme/webapp.git\n'), 'acme/webapp');
+  assert.equal(parseRemote('git@github.com:mindvalley-ai/blinkwork.git\n'), 'mindvalley-ai/blinkwork');
   assert.equal(parseRemote('https://github.com/o/n'), 'o/n');
   assert.equal(parseRemote('git@gitlab.com:o/n.git'), null);
 });
 test('lsof output and cwd prefix matching (a sibling folder with the same prefix is not inside)', () => {
-  const procs = parseLsofCwd('p10\ncnode\nfcwd\nn/home/a/code/wt/apps/web\np11\ncvim\nfcwd\nn/home/a/code/wt-other\n');
+  const procs = parseLsofCwd('p10\ncnode\nfcwd\nn/Users/a/Documents/wt/apps/web\np11\ncvim\nfcwd\nn/Users/a/Documents/wt-other\n');
   const listen = parseLsofListen('p10\nn*:3710\np12\nn127.0.0.1:80\n');
-  const hit = processesIn('/home/a/code/wt', procs, listen, 999);
+  const hit = processesIn('/Users/a/Documents/wt', procs, listen, 999);
   assert.deepEqual(hit, [{ pid: 10, command: 'node', ports: [3710] }]);
-  assert.equal(processesIn('/home/a/code/wt', procs, listen, 10).length, 0); // our own process never blocks
+  assert.equal(processesIn('/Users/a/Documents/wt', procs, listen, 10).length, 0); // our own process never blocks
 });
 test('build output and .env*local copies are not work; real files are', () => {
-  const st = [' M src/a.ts', '?? .env.local', '?? apps/web/.env.development.local', '?? apps/web/.next/', '?? node_modules/', 'R  old.ts -> new.ts', '?? apps/api/dist/x.js', '?? notes.md'].join('\n');
+  const st = [' M src/a.ts', '?? .env.local', '?? apps/web/.env.development.local', '?? apps/web/.next/', '?? node_modules/', '?? 10x-dev.sh', 'R  old.ts -> new.ts', '?? apps/api/dist/x.js', '?? notes.md'].join('\n');
   assert.deepEqual(meaningfulChanges(st), [' M src/a.ts', 'R  old.ts -> new.ts', '?? notes.md']);
   assert.deepEqual(meaningfulChanges('?? .env.local\n?? packages/x/dist/\n'), []);
 });
@@ -73,7 +73,7 @@ test('main checkouts are never removable; a gone folder only needs a prune', () 
 });
 test('task matching: explicit card fields, else slug inside branch or folder name', () => {
   const t = { name: 'Client tracking', title: 'Client tracking' };
-  assert.equal(matchesTask(t, { path: '/d/webapp-client-tracking', branch: 'x' }), true);
+  assert.equal(matchesTask(t, { path: '/d/blinkwebinars-client-tracking', branch: 'x' }), true);
   assert.equal(matchesTask(t, { path: '/d/other', branch: 'feat/client-tracking-v2' }), true);
   assert.equal(matchesTask(t, { path: '/d/other', branch: 'feat/tracking' }), false);
   assert.equal(matchesTask({ name: 'x', worktrees: ['/d/odd'] }, { path: '/d/odd', branch: 'q' }), true);
@@ -125,7 +125,7 @@ test('removal runs git remove then prune, deletes the branch only when merged, a
 });
 test('end to end on fixtures: a faked git/gh/lsof decides, --apply removes only the removable one', async () => {
   const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-'));
-  const hub = path.join(docs, 'una-hub');
+  const hub = path.join(docs, '10x');
   const repo = path.join(docs, 'proj');
   fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
   fs.mkdirSync(hub, { recursive: true });
@@ -161,15 +161,4 @@ test('end to end on fixtures: a faked git/gh/lsof decides, --apply removes only 
   assert.match(fs.readFileSync(path.join(hub, 'mind', 'cleanup-log.md'), 'utf8'), /proj-a/);
   const only = await runCleanup({ docs, hub, exec, withSize: false, filter: (w) => w.branch === 'b' });
   assert.equal(only.rows.length, 1);
-});
-
-test('code folder: UNA_CODE_DIR wins, else beside the hub or the una folder, else ~/Documents', () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'code-'));
-  fs.mkdirSync(path.join(d, 'una'), { recursive: true });
-  assert.equal(codeDir({ UNA_CODE_DIR: d }), d);
-  assert.equal(codeDir({ SAHAR_CODE_DIR: d }), d);
-  assert.equal(codeDir({ UNA_CODE_DIR: d, SAHAR_CODE_DIR: path.join(d, 'nope') }), d);
-  assert.equal(codeDir({ HUB_DIR: path.join(d, 'my-hub') }), d);
-  assert.equal(codeDir({}, { uiDir: path.join(d, 'una') }), d);
-  assert.equal(codeDir({ UNA_CODE_DIR: path.join(d, 'nope') }), path.join(os.homedir(), 'Documents'));
 });

@@ -17,6 +17,16 @@ Una is a chief of staff for a builder's work: you talk, she decides and runs it 
 - **Says it when she is blocked.** When a fence stops a worker, the reply opens with what was stopped and the one thing you must do, and the card shows needs-you.
 - **Keeps the load honest.** When you start something new while eight or more things are open (`LOAD_NUDGE_AT`), she says so once and names the two nearest to done. The hidden conversation is renewed only when it is heavy and idle (no worker running, no result waiting for her check, two quiet minutes).
 
+## Never loses the thread (1.5)
+
+- **The plan is a file.** Every main task names its plan file; the plans of the focus tasks are handed to her at every start and after every reset. She works from them, never re-decides what they settle, and rewrites the file in the same turn a plan changes.
+- **Nothing is cut silently.** Each boot file has a budget; the rules file is never cut at all (over budget it is loaded whole with a loud marker and she condenses it); any other file over budget carries a visible cut marker that says where the rest is. `npm run boot-check` prints what she is handed.
+- **Write-downs on a clock.** Every ~120k tokens of growth, on a quiet moment, a hidden checkpoint writes the mind down whether or not workers are running. When the runtime compacts the conversation, the mind and the plans are re-sent verbatim and outrank the summary. A real rotation happens only when heavy and idle.
+- **Rules are capped.** `hub/mind/standing-rules.md` has a hard budget the server enforces: an edit that would grow it past the budget is refused, so a new rule merges into the one it refines. A rule is written only when you state it with rule words; thinking out loud and examples stay notes.
+- **Her clock.** `hub/mind/hours.json` holds your working hours. Every message tells her the local time, whether it is working hours, after hours, night or the weekend, when work resumes, and how long ago you last wrote. A night shift never starts inside working hours, and a working day begins at 05:00.
+- **Steering.** Type while she is answering and press Enter: her reply stops and your message is folded in with a note saying what she was answering and had already said. Escape stops her, and your next message carries the same note. Her hidden write-downs are never cut.
+- **The crew.** Builders, lookups and setup run on Sonnet; reviews, safety checks and verification on Opus; design and stuck work on the strongest model. She writes every brief and judges every result herself. A brief that pushes, opens or closes a PR, or touches a ticket, gets the hub's action checklist appended by the server.
+
 ## Her brain
 
 - Her craft ships in this repo: the job description (`hub-template/CLAUDE.md`, which opens with her Principles: how she thinks), her rules and the server that enforces them. Principles outrank everything else in it.
@@ -97,7 +107,9 @@ She introduces herself, checks your setup and tells you exactly what's missing (
 | `NIGHT_LOGS_DIR` | her Claude project logs | where the spend estimate reads |
 | `DAY_WRAP_HOUR` | `18:30` | when the end-of-day wrap may fire (`18:30` or `18.5`) |
 | `DAY_TZ` | system timezone | the timezone that decides "the first message of the day" and the wrap |
-| `TM_MIND_ID` | unset | use this TrueMemory mind instead of the one named "una" |
+| `TM_MIND_ID` | unset | the TrueMemory mind una files knowledge in (or `mindId` in a `.tm.json` next to the server, which git ignores) |
+| `TM_BRAIN_NAME` | `una notes` | the knowledge brain inside that mind (or `brainName` in `.tm.json`) |
+| `TM_OWNER_SLUG` | `the-person` | a short slug used only in knowledge-pack names (or `ownerSlug` in `.tm.json`) |
 | `ROTATE_TOKENS` | `160000` | the hidden conversation is renewed past this size (invisibly, only when idle: no worker, no turn, no result waiting for her check) |
 | `LOAD_NUDGE_AT` | `8` | how many open tasks make her say "finish something first" when you start a new one |
 | `UNA_CODE_DIR` | the folder that holds this one, else `~/Documents` | where worktree cleanup looks for your repos |

@@ -1,11 +1,26 @@
 node_modules/
-# your own una: her memory, your conversation and the files you drop in
+# your own una: her memory, your conversation, your sign-in and the files you drop in — never in the repo
 hub/
 data/
+.tm.json
 .model
 .night.json
 .checks.json
+.cleanup.json
+.progress.json
 .session.json
+.session.json.*
 .thread.json
-*.log
 .budget.json
+.codex-una.json
+.codex-usage.json
+codex-runs/
+uploads/
+evidence/
+*.log
+# one person's hand-written memory history (private); the product never needs it
+memory-curated.mjs
+reseed-memory.mjs
+# local backups and editor leftovers
+.backup-*/
+*.bak-*

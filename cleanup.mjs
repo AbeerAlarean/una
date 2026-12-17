@@ -3,8 +3,7 @@
 //   AND clean (no uncommitted / untracked files except build output and .env*local copies)
 //   AND no unpushed commits AND no running process inside it.
 // Everything else is "keep" with the reason. Pure helpers are tested without git (cleanup.test.mjs).
-// CLI: `npm run cleanup` = dry-run report; `npm run cleanup:apply` removes the removable ones.
-// The folder scanned for repos is UNA_CODE_DIR (default: the folder that holds your una folder, else ~/Documents). Main checkouts are never removed.
+// CLI: `node cleanup.mjs` = dry-run report; `node cleanup.mjs --apply` removes the removable ones.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,15 +15,8 @@ import { isDone } from './progress.mjs';
 export const ANCESTOR_MIN_IDLE_MS = 3 * 24 * 3600 * 1000; // "merged into main" alone never removes a worktree that may just have been created
 const PROTECTED_BRANCHES = new Set(['main', 'master', 'develop', 'staging', 'production']);
 const HOME = os.homedir();
-const UI_DIR = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_HUB = process.env.HUB_DIR || path.join(UI_DIR, 'hub');
-/** Where the person's repos live. UNA_CODE_DIR if set; else the folder that holds the hub (when HUB_DIR is set) or the folder that holds this una folder (the usual "all my repos side by side" layout); else ~/Documents. */
-export function codeDir(env = process.env, { hubDir = DEFAULT_HUB, uiDir = UI_DIR } = {}) {
-  const pick = env.UNA_CODE_DIR || env.SAHAR_CODE_DIR || (env.HUB_DIR ? path.dirname(path.resolve(env.HUB_DIR)) : path.dirname(uiDir));
-  try { if (fs.statSync(pick).isDirectory() && path.resolve(pick) !== path.parse(pick).root) return pick; } catch {}
-  return path.join(HOME, 'Documents');
-}
-const DEFAULT_DOCS = codeDir();
+const DEFAULT_DOCS = path.join(HOME, 'Documents');
+const DEFAULT_HUB = path.join(DEFAULT_DOCS, '10x');
 
 // ── process helper (never throws) ──
 export function sh(cmd, args, { cwd, timeout = 60000 } = {}) {
@@ -98,7 +90,8 @@ export function processesIn(wtPath, procs, listen = new Map(), selfPid = process
 
 const BUILD_DIR = /(^|\/)(node_modules|\.next|dist|\.turbo)(\/|$)/;
 const ENV_LOCAL = /(^|\/)\.env[^/]*local[^/]*$/;
-/** `git status --porcelain` lines that count as real work (build output and .env*local copies do not). */
+const WRAPPER = /(^|\/)10x-dev\.sh$/;
+/** `git status --porcelain` lines that count as real work (build output, .env*local copies and the 10x wrapper do not). */
 export function meaningfulChanges(porcelain) {
   const out = [];
   for (const raw of String(porcelain || '').split('\n')) {
@@ -106,7 +99,7 @@ export function meaningfulChanges(porcelain) {
     let p = raw.slice(3);
     if (p.includes(' -> ')) p = p.split(' -> ').pop();
     p = p.replace(/^"|"$/g, '');
-    if (BUILD_DIR.test(p) || ENV_LOCAL.test(p)) continue;
+    if (BUILD_DIR.test(p) || ENV_LOCAL.test(p) || WRAPPER.test(p)) continue;
     out.push(raw);
   }
   return out;
@@ -189,7 +182,7 @@ export function diffClosed(tasks, last = {}) {
   return { closed, next };
 }
 
-/** One short line per kept worktree, for una to tell the person. */
+/** One short line per kept worktree, for her to tell the person. */
 export function keptNote(rows) {
   const kept = rows.filter((r) => r.verdict === 'keep');
   if (!kept.length) return '';
@@ -209,14 +202,14 @@ function gitFile(dir) { // a worktree's `.git` file → gitdir path, or null
 const subdirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => path.join(d, e.name)); } catch { return []; } };
 
 /** → [{ path, mainRepo, isMain, branch, head, detached, prunable, missing }]. Main checkouts are included flagged isMain. */
-export async function discover({ docs = DEFAULT_DOCS, hub = DEFAULT_HUB, exec = sh } = {}) {
+export async function discover({ docs = DEFAULT_DOCS, hub = path.join(docs, '10x'), exec = sh } = {}) {
   const repos = new Map(); // real path → path
   const strays = [];
   for (const dir of [...subdirs(docs), ...subdirs(hub)]) {
     if (isDir(path.join(dir, '.git'))) repos.set(real(dir), dir);
     else if (gitFile(dir)) strays.push(dir);
   }
-  // a stray worktree whose main repo lives outside the code folder still belongs to the person's repos
+  // a stray worktree whose main repo lives outside ~/Documents still belongs to the person's repos
   for (const s of strays) {
     const gd = gitFile(s);
     const m = gd && gd.match(/^(.*)\/\.git\/worktrees\/[^/]+\/?$/);
@@ -361,7 +354,7 @@ export async function removeWorktree(row, { exec = sh, hub = DEFAULT_HUB, now = 
  * discover → inspect → (optionally) remove. `filter(wt)` narrows to one task's worktrees.
  * → { rows, report, removed: [...], failed: [...] }
  */
-export async function runCleanup({ apply = false, filter = null, docs = DEFAULT_DOCS, hub = DEFAULT_HUB, exec = sh, log = () => {}, reportFile = path.join(hub, 'mind', 'worktree-report.md'), withSize = true, writeReport = true } = {}) {
+export async function runCleanup({ apply = false, filter = null, docs = DEFAULT_DOCS, hub = path.join(docs, '10x'), exec = sh, log = () => {}, reportFile = path.join(hub, 'mind', 'worktree-report.md'), withSize = true, writeReport = true } = {}) {
   prCache.clear(); // PR states change; never reuse an earlier pass
   let wts = await discover({ docs, hub, exec });
   if (filter) wts = wts.filter((w) => !w.isMain && filter(w));
@@ -390,5 +383,5 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   console.log(`${apply ? 'APPLIED' : 'DRY RUN'}: ${t.total} worktrees, ${t.removable} removable (${fmtSize(t.removableBytes)}), ${t.keep} keep (${fmtSize(t.keepBytes)}), ${fmtSize(t.totalBytes)} total`);
   console.log(`why kept: ${out.report.reasons.map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`);
   if (apply) console.log(`removed ${out.removed.length}, failed ${out.failed.length}`);
-  console.log(`scanned: ${DEFAULT_DOCS}\nreport: ${path.join(DEFAULT_HUB, 'mind', 'worktree-report.md')}`);
+  console.log(`report: ${path.join(DEFAULT_HUB, 'mind', 'worktree-report.md')}`);
 }

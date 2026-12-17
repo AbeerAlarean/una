@@ -1,6 +1,6 @@
 {
   "name": "una",
-  "version": "1.1.0",
+  "version": "1.5.0",
   "private": true,
   "license": "MIT",
   "repository": "github:AbeerAlarean/una",
@@ -15,9 +15,10 @@
     "uninstall-service": "node scripts/service.mjs uninstall",
     "seed": "node seed.mjs",
     "seed:apply": "node seed.mjs --apply",
-    "test": "node fence.test.mjs && node night.test.mjs && node day.test.mjs && node tm.test.mjs && node checks.test.mjs && node seed.test.mjs && node memshape.test.mjs && node --test cleanup.test.mjs progress.test.mjs opening.test.mjs load.test.mjs",
+    "test": "node --test *.test.mjs",
     "cleanup": "node cleanup.mjs",
-    "cleanup:apply": "node cleanup.mjs --apply"
+    "cleanup:apply": "node cleanup.mjs --apply",
+    "boot-check": "node boot-check.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.285",

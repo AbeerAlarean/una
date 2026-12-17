@@ -29,7 +29,7 @@ export function wallToUtc(tz, y, mo, d, h = 0, mi = 0) {
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 /**
- * "…your session limit resets 5:30am (Asia/Kuala_Lumpur)" or "resets Oct 13 at 1am (Asia/Kuala_Lumpur)"
+ * "…your session limit resets 5:30am (Asia/Singapore)" or "resets Oct 13 at 1am (Asia/Singapore)"
  * → the reset as epoch ms, or null when the text has no reset time. `nowMs` is injectable for tests.
  */
 export function parseResetTime(text, nowMs = Date.now()) {
@@ -71,9 +71,10 @@ export function isAway({ now, lastUserAt, awayMs }) {
   if (!lastUserAt) return true;
   return now - lastUserAt >= awayMs;
 }
-/** Single place that decides whether a heartbeat/limit-reset wake may start a night-shift turn. */
-export function wakeDecision({ now, away, limitedUntil = 0, turnActive, rotating, workers = 0, nightIdle = false, capOk = true }) {
+/** Single place that decides whether a heartbeat/limit-reset wake may start a night-shift turn. `working`: inside her working hours, being away is a break, never a night. */
+export function wakeDecision({ now, away, limitedUntil = 0, turnActive, rotating, workers = 0, nightIdle = false, capOk = true, working = false }) {
   if (!away) return { wake: false, reason: 'person is active' };
+  if (working) return { wake: false, reason: 'working hours: a break, not a night' };
   if (limitedUntil && now < limitedUntil) return { wake: false, reason: 'limited until reset' };
   if (turnActive || rotating) return { wake: false, reason: 'mid-turn' };
   if (workers > 0) return { wake: false, reason: 'workers running' };
@@ -184,7 +185,7 @@ export function createUsageMeter(dir, { maxAgeMs = 8 * DAY } = {}) {
 }
 
 // ── day rhythm: morning briefing + end-of-day wrap (pure, tested in day.test.mjs) ──
-export const DAY_TZ = process.env.DAY_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+export const DAY_TZ = 'Asia/Singapore';
 /** Local calendar date YYYY-MM-DD of `ms` in `tz`. */
 export function dayKey(ms, tz = DAY_TZ) {
   const p = partsInTz(ms, tz);
@@ -197,9 +198,75 @@ export function parseWrapHour(v, dflt = 18.5) {
   const n = m ? Number(m[1]) + Number(m[2]) / 60 : Number(s);
   return s !== '' && Number.isFinite(n) && n >= 0 && n < 24 ? n : dflt;
 }
-/** The person's first message of a local day: no morning has been delivered for today's date yet. */
+// ── working hours: when the person is at work, when it is evening, night or the weekend ──
+// Defaults match her rules (no Saturday or Sunday; the day wraps at 18:30); mind/hours.json in the hub overrides them.
+export const DEFAULT_HOURS = { tz: DAY_TZ, days: [1, 2, 3, 4, 5], start: '09:00', end: '18:30' };
+export const DAY_STARTS_AT = 5; // a local day, for "first message of the day", begins at 05:00 — 00:30 is still last night
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const toHours = (s, dflt) => parseWrapHour(s, dflt);
+/** The hub's working hours: mind/hours.json merged over the defaults; junk falls back to the defaults. */
+export function loadHours(hubDir) {
+  let h = {};
+  try { h = JSON.parse(fs.readFileSync(path.join(hubDir, 'mind', 'hours.json'), 'utf8')) || {}; } catch {}
+  const days = Array.isArray(h.days) ? h.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : DEFAULT_HOURS.days;
+  let tz = String(h.tz || DEFAULT_HOURS.tz);
+  try { partsInTz(Date.now(), tz); } catch { tz = DEFAULT_HOURS.tz; }
+  return { tz, days: days.length ? days : DEFAULT_HOURS.days, start: h.start || DEFAULT_HOURS.start, end: h.end || DEFAULT_HOURS.end };
+}
+/** Local date key of the WORKING day: the day rolls at DAY_STARTS_AT, not at midnight. */
+export function workDayKey(ms, tz = DAY_TZ, startsAt = DAY_STARTS_AT) {
+  return dayKey(ms - startsAt * 3600 * 1000, tz);
+}
+/** Where `now` sits in the person's week: { working, weekend, phase, label }. phase: working hours | before work | after hours | night | weekend. */
+export function workState({ now = Date.now(), hours = DEFAULT_HOURS } = {}) {
+  const tz = hours.tz || DAY_TZ;
+  const p = partsInTz(now, tz);
+  const dow = new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay();
+  const h = p.h + p.mi / 60;
+  const start = toHours(hours.start, 9), end = toHours(hours.end, 18.5);
+  const days = hours.days || DEFAULT_HOURS.days;
+  const window = `${days.map((d) => DOW[d]).join('/').replace(/^Mon\/Tue\/Wed\/Thu\/Fri$/, 'Mon–Fri')} ${hours.start}–${hours.end}, ${tz}`;
+  let phase;
+  if (!days.includes(dow)) phase = 'weekend';
+  else if (h >= start && h < end) phase = 'working hours';
+  else if (h >= end && h < 23) phase = 'after hours';
+  else if (h >= 6 && h < start) phase = 'before work';
+  else phase = 'night';
+  const working = phase === 'working hours';
+  // when working hours next begin (for the note she gets at night / on a weekend)
+  let next = null;
+  if (!working) {
+    for (let add = 0; add <= 7 && next == null; add++) {
+      const q = partsInTz(now + add * DAY, tz);
+      const qd = new Date(Date.UTC(q.y, q.mo - 1, q.d)).getUTCDay();
+      if (!days.includes(qd)) continue;
+      const t = wallToUtc(tz, q.y, q.mo, q.d, Math.floor(start), Math.round((start % 1) * 60));
+      if (t > now) next = t;
+    }
+  }
+  const label = working ? `working hours (${window})` : `${phase}, outside working hours (${window})${next ? `; work resumes ${DOW[new Date(Date.UTC(partsInTz(next, tz).y, partsInTz(next, tz).mo - 1, partsInTz(next, tz).d)).getUTCDay()]} ${hours.start}` : ''}`;
+  return { working, weekend: phase === 'weekend', phase, label, next };
+}
+/** "61 min ago" / "3 h 10 min ago" / "yesterday" for the person's last message; '' when unknown. */
+export function agoText(lastUserAt, now = Date.now(), tz = DAY_TZ) {
+  if (!lastUserAt) return '';
+  const m = Math.max(0, Math.round((now - lastUserAt) / 60000));
+  if (m < 60) return `${m} min ago`;
+  if (dayKey(lastUserAt, tz) === dayKey(now, tz)) return `${Math.floor(m / 60)} h ${m % 60} min ago`;
+  return dayKey(lastUserAt, tz) === dayKey(now - DAY, tz) ? 'yesterday' : `${Math.round(m / 60 / 24)} days ago`;
+}
+/** The <now> line every message carries: the local time, day or night against her working hours, and when she last wrote. */
+export function nowLineText({ now = Date.now(), hours = DEFAULT_HOURS, lastUserAt = 0 } = {}) {
+  const tz = hours.tz || DAY_TZ;
+  const clock = new Date(now).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz, timeZoneName: 'short' });
+  const ws = workState({ now, hours });
+  const ago = agoText(lastUserAt, now, tz);
+  return `<now>${clock} — ${ws.label}${ago ? `; the person last wrote ${ago}` : ''}</now>`;
+}
+
+/** The person's first message of a working day (days roll at DAY_STARTS_AT): no morning has been delivered for that day yet. */
 export function morningDue({ now, lastMorningDate, tz = DAY_TZ }) {
-  return lastMorningDate !== dayKey(now, tz);
+  return lastMorningDate !== workDayKey(now, tz);
 }
 /** Heartbeat check for the end-of-day wrap. Once per local day, after the wrap hour, only if the person wrote today. */
 export function wrapDecision({ now, lastUserAt, lastWrapDate, wrapHour = 18.5, tz = DAY_TZ, turnActive = false, rotating = false, workers = 0, nightActive = false }) {

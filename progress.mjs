@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as tm from './tm.mjs';
 import { loadGlossary, resolveProject, resolveFeature, monthYear, checkPlain } from './memshape.mjs';
-import { sha256, loadMap } from './seed.mjs';
+import { sha256, loadMap, syncedPack } from './seed.mjs';
 
 export const DOC_EVERY_MS = 30 * 60 * 1000;
 export const DEBOUNCE_MS = 20 * 1000;
@@ -17,11 +17,11 @@ const STAGE_WORDS = {
   build: 'being built',
   fix: 'being fixed after a review or a failed test',
   verify: 'built, now being proven to work',
-  ready: 'built and proven, waiting for the person to test it',
-  test: 'being tested by the person',
+  ready: 'built and proven, waiting for her to test it',
+  test: 'being tested by her',
   pr: 'sent for review',
   checking: 'in its final safety check before merging',
-  safe: 'safe to merge, waiting for the person to merge',
+  safe: 'safe to merge, waiting for her click',
   merged: 'merged',
 };
 const stageWords = (s) => STAGE_WORDS[s] || STAGE_WORDS.plan;
@@ -51,7 +51,7 @@ export function progressNote(task, glossary, now = new Date()) {
   const focus = task?.focus !== false;
   const state = clean(task?.state);
   const bits = [`${focus ? 'in progress, in focus' : 'waiting its turn'} — ${stageWords(clean(task?.stage) || 'plan')}`];
-  if (state === 'needs-you') bits[0] += ', waiting on the person';
+  if (state === 'needs-you') bits[0] += ', waiting on her';
   else if (state === 'blocked') bits[0] += ', blocked';
   const nowTxt = plainOr(task?.now);
   const nextTxt = plainOr(task?.line);
@@ -113,9 +113,13 @@ export function standingRulesDoc(text) {
 
 // ── state on disk ──
 export function loadState(file) {
-  try { const s = JSON.parse(fs.readFileSync(file, 'utf8')); return { tasks: s.tasks || {}, docs: s.docs || {} }; } catch { return { tasks: {}, docs: {} }; }
+  try {
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (state.mindId === tm.MIND_ID) return { tasks: state.tasks || {}, docs: state.docs || {} };
+  } catch {}
+  return { tasks: {}, docs: {} };
 }
-function saveState(file, s) { try { fs.writeFileSync(file, JSON.stringify(s, null, 1) + '\n'); } catch {} }
+function saveState(file, s) { try { fs.writeFileSync(file, JSON.stringify({ ...s, mindId: tm.MIND_ID }, null, 1) + '\n'); } catch {} }
 function writeMapKey(hub, key, value) {
   const f = path.join(hub, 'mind', 'tm-sync.json');
   let m = {};
@@ -126,10 +130,10 @@ function writeMapKey(hub, key, value) {
 const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 
 async function replaceDoc(client, hub, mapKey, filename, markdown) {
-  const old = loadMap(hub)[mapKey];
+  const old = syncedPack(loadMap(hub), mapKey);
   const { brainId } = await client.ensureBrain();
   const up = await client.uploadNote(filename, markdown, { brainId }); // new first, so a failed upload keeps the old doc
-  writeMapKey(hub, mapKey, { packId: up.packId, sha256: sha256(markdown), uploadedAt: new Date().toISOString(), name: filename });
+  writeMapKey(hub, mapKey, { mindId: tm.MIND_ID, packId: up.packId, sha256: sha256(markdown), uploadedAt: new Date().toISOString(), name: filename });
   if (old?.packId && old.packId !== up.packId) await client.deletePack(old.packId).catch(() => {});
   return up;
 }
@@ -151,14 +155,18 @@ export async function run({ hub, stateFile, log = () => {}, now = Date.now(), fo
     // 1. progress memories
     if (Array.isArray(tasks)) {
       const { writes, next } = diffProgress(tasks, state.tasks, glossary, new Date(now));
-      if (writes.length) {
+      for (const w of writes) {
         try {
-          await client.addMemoriesBulk(writes.map((w) => w.text), { sourceDescription: 'una progress' });
-          for (const w of writes) log(`[progress] wrote: ${w.text}`);
-          out.memories = writes.length;
-          state.tasks = next;
-        } catch (err) { log(`[progress] memory write failed: ${tm.friendlyError(err)}`); }
-      } else state.tasks = next;
+          await client.addMemory(w.text, { sourceDescription: 'Una progress' });
+          log(`[progress] wrote: ${w.text}`);
+          out.memories++;
+        } catch (err) {
+          if (state.tasks[w.key]) next[w.key] = state.tasks[w.key];
+          else delete next[w.key];
+          log(`[progress] memory write failed: ${tm.friendlyError(err)}`);
+        }
+      }
+      state.tasks = next;
     }
 
     // 2. current-work.md — at most every 30 minutes, only when changed

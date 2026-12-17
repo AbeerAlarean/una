@@ -1,11 +1,13 @@
+import { MIND_ID } from './tm.mjs';
+import { OWNER_SLUG } from './tm.mjs';
 import assert from 'node:assert/strict';
 import { packNames, diffSync, splitDecisions, lastEntryDate, episodesOf, newDecisionEntries, chunkEpisodes, sha256 } from './seed.mjs';
 
-const names = packNames(['api-service.md', 'x.txt'], ['hub.md']);
-assert.deepEqual(names.map((n) => n.name), ['project-api-service.md', 'history-hub.md', 'how-i-work.md', 'una-lessons.md', 'done.md']);
-assert.equal(names[0].rel, 'mind/repos/api-service.md');
+const names = packNames(['blinkwork.md', 'x.txt'], ['hub.md']);
+assert.deepEqual(names.map((n) => n.name), ['project-blinkwork.md', 'history-hub.md', `how-${OWNER_SLUG}-works.md`, 'una-lessons.md', 'done.md']);
+assert.equal(names[0].rel, 'mind/repos/blinkwork.md');
 
-const md = `# Decisions\npreamble\n\n## 2026-10-10 23:55 Their call: A\nbecause B\n\n## api-service\n- rule one\n\n## 2026-10-08/09 Launch week\nwhy\n`;
+const md = `# Decisions\npreamble\n\n## 2026-10-10 23:55 His call: A\nbecause B\n\n## blinkwork\n- rule one\n\n## 2026-10-08/09 Black Friday\nwhy\n`;
 const es = splitDecisions(md);
 assert.equal(es.length, 3);
 assert.match(es[0].text, /because B/);
@@ -38,7 +40,7 @@ const src = [
   { name: 'big.md', rel: 'r/big', text: 'x'.repeat(201 * 1024) },
   { name: 'empty.md', rel: 'r/e', text: '  \n' },
 ];
-const map = { 'b.md': { packId: 'p2', sha256: sha256('two') }, 'c.md': { packId: 'p3', sha256: sha256('old') } };
+const map = { 'a.md': { packId: 'legacy', sha256: sha256('one') }, 'b.md': { mindId: MIND_ID, packId: 'p2', sha256: sha256('two') }, 'c.md': { mindId: MIND_ID, packId: 'p3', sha256: sha256('old') } };
 const d = diffSync(src, map);
 assert.deepEqual(d.upload.map((x) => x.name), ['a.md']);
 assert.deepEqual(d.unchanged.map((x) => x.name), ['b.md']);

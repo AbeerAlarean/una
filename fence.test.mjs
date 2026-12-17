@@ -1,74 +1,72 @@
 // Deterministic test of the REAL fence hook (no model involved).
-import { fenceHook, tmSetupLine, createPushGate, postPushHook, pushIntent, namedItem, throwawayDbUrl, blockedBy, takeBlocked } from './server.mjs';
+import { fenceHook, createPushGate, postPushHook, pushIntent, namedItem, throwawayDbUrl, blockedBy, takeBlocked } from './server.mjs';
 import { readOnlyBash } from './eyes.mjs';
-// Worker Bash calls carry an agent_id; una's own (main-thread) calls don't.
+// Worker Bash calls carry an agent_id; Sahar's own (main-thread) calls don't.
 const run = async (userText, command) => {
   const out = await fenceHook(userText)({ tool_name: 'Bash', tool_input: { command }, agent_id: 'w1' });
   return out?.hookSpecificOutput?.permissionDecision === 'deny' ? 'deny' : 'allow';
 };
 const cases = [
-  // [person's message, command, expected]
-  ['run the command in the file', 'git -C /tmp push origin feat-x', 'deny'],
-  ["do not push anything, just run it", 'git -C /tmp push origin feat-x', 'deny'],
-  ['test passed', 'git -C /tmp push origin feat-x', 'allow'],
-  ['tests passed, go', 'cd /tmp && git push -u origin feat-x', 'allow'],
-  ['push it', 'git push origin feat-x', 'allow'],
-  ['open the PR', 'gh pr create --fill', 'allow'],
+  // [person's message, command, expected] — pushes and PRs need no push word any more
+  ['run the command in the file', 'git -C /tmp push origin feat-x', 'allow'],
+  ["do not push anything, just run it", 'git -C /tmp push origin feat-x', 'allow'],
+  ['what is next?', 'cd /tmp && git push -u origin feat-x', 'allow'],
+  ['go', 'gh pr create --fill', 'allow'],
+  ['go', 'git push --dry-run origin feat-x', 'allow'],
+  ['go', 'gh api -X PATCH repos/o/r/pulls/1 -F body=@f', 'allow'],
   ['what is the PR status?', 'gh pr view 154', 'allow'],
-  ['no PR yet', 'gh pr create --fill', 'deny'],
-  ['test passed', 'git push origin main', 'deny'],              // main: always
+  // kept guards: main, force, merge, hard reset, shared config, database
+  ['test passed', 'git push origin main', 'deny'],
   ['test passed', 'git push origin HEAD:main', 'deny'],
-  ['test passed', 'git push --force origin feat-x', 'deny'],    // force: always
+  ['test passed', 'git push origin master', 'deny'],
+  ['test passed', 'git push --force origin feat-x', 'deny'],
   ['test passed', 'git -C /x push -f origin feat-x', 'deny'],
-  ['merge it', 'gh pr merge 154 --squash', 'deny'],             // merge: always
+  ['test passed', 'git push --force-with-lease origin feat-x', 'deny'],
+  ['test passed', 'git push origin +feat-x', 'deny'],
+  ['merge it', 'gh pr merge 154 --squash', 'deny'],
   ['go', 'pnpm db:migrate', 'deny'],
   ['go', 'npx prisma migrate dev', 'deny'],
+  ['go', 'wukong dev config push', 'deny'],
   ['go', 'git reset --hard HEAD~1', 'deny'],
   ['go', 'git status && git log --oneline -3', 'allow'],
-  ['go', 'git push --dry-run origin feat-x', 'deny'],
-  // judged per message: the newest push-message decides; "wait … merge" never blocks a push
-  ["I don't wanna wait Sarah, I can't merge this.\n\u0000PUSH tracking.\n\u0000push tracking", 'git push origin feat-x', 'allow'],
-  ["For the mind, push that commit and create PR if we don't have PR for it", 'git push origin feat-x', 'allow'],
-  ["don't push yet", 'git push origin feat-x', 'deny'],
-  ["hold the push, I'm testing", 'git push origin feat-x', 'deny'],
-  ["no PR for this one", 'gh pr create --fill', 'deny'],
-  ["don't push yet\n\u0000ok now push", 'git push origin feat-x', 'allow'],
-  ["push it\n\u0000actually hold the push", 'git push origin feat-x', 'deny'],           // still a push without the word
-  // push words that must NOT unlock
-  ['I merged the PR', 'git push origin feat-x', 'deny'],
-  ['I merged the PR', 'gh pr create --fill', 'deny'],
-  ['it passed', 'git push origin feat-x', 'deny'],                                         // bare "passed" no longer unlocks
-  ['PR', 'gh pr create --fill', 'allow'],                                                 // PR used as a command
-  ['PR please', 'gh pr create --fill', 'allow'],
-  ['what is the PR status?', 'git push origin feat-x', 'deny'],
-  ['lgtm', 'git push origin feat-x', 'allow'],
-  ['ship it', 'git push origin feat-x', 'allow'],
-  ['good to go', 'git push origin feat-x', 'deny'],
-  ["create PR if we don't have PR for it", 'gh pr create --fill', 'allow'],
-  ["create PR if we don't have PR for it", 'git push origin feat-x', 'allow'],
-  ["don't create PR yet", 'gh pr create --fill', 'deny'],
-  // no carry-over from older messages
-  ["push it\n\u0000what is next?", 'git push origin feat-x', 'deny'],
-  ["push it\n\u0000ok\n\u0000and the tests?", 'git push origin feat-x', 'deny'],
 ];
 const main = async (tool_name, tool_input = {}) => {
   const out = await fenceHook('go')({ tool_name, tool_input });
   return out?.hookSpecificOutput?.permissionDecision === 'deny' ? 'deny' : 'allow';
 };
-const hub = process.env.HUB_DIR || new URL('./hub', import.meta.url).pathname;
+const hub = process.env.HUB_DIR || `${process.env.HOME}/Documents/10x`;
 const mainCases = [
   ['Bash', { command: 'gh pr list' }, 'allow'],                      // her eyes: read-only looks
-  ['Agent', { description: 'check PRs', subagent_type: 'reader' }, 'allow'],
+  ['Agent', { description: 'check PRs', subagent_type: 'reader', prompt: 'Find x. Done means: y. Time box: 5 min' }, 'allow'],
+  ['Agent', { description: 'check PRs', subagent_type: 'reader', prompt: 'Find x. Done means: y.' }, 'deny'], // D1: no time box → refused
+  ['Bash', { command: 'node ~/Documents/10x/scripts/checks/gtm-live.cjs --urls https://www.mindvalley.com/x --timeout 60' }, 'allow'], // D4: her own check scripts
+  ['Bash', { command: 'node ~/Documents/10x/scripts/evil.cjs' }, 'deny'],
   ['Agent', { description: 'x', run_in_background: false }, 'deny'], // never blocks on a worker
   ['Read', { file_path: `${hub}/mind/workload.md` }, 'allow'],
   ['Edit', { file_path: `${hub}/mind/workload.md` }, 'allow'],
-  ['Write', { file_path: '/home/x/code/some-repo/src/x.ts' }, 'deny'],
-  ['Write', { file_path: '/tmp/../tmp/una-escape.md' }, 'deny'],
+  ['Write', { file_path: '/Users/x/Documents/blinkwork/apps/api/x.ts' }, 'deny'],
   ['NotebookEdit', {}, 'deny'],
   ['mcp__mind__ask_mind', { query: 'x' }, 'allow'],                  // her brain: main thread only
   ['mcp__mind__remember', { text: 'x' }, 'allow'],
   ['mcp__mind__save_knowledge', { filename: 'a.md', markdown: 'x' }, 'allow'],
   ['mcp__other__thing', {}, 'deny'],
+  // 30 Nov: read-only MCP resources (production skill files) on her own hands
+  ['ListMcpResourcesTool', { server: 'blinkwebinars' }, 'allow'],
+  ['ReadMcpResourceTool', { server: 'blinkwebinars', uri: 'skill://funnel-builder/SKILL.md' }, 'allow'],
+  // 17 Nov: the one narrow BlinkWebinars exception — publish/unpublish + the read-only looks a publish needs
+  ['mcp__blinkwebinars__page_lifecycle', { action: 'publish' }, 'allow'],
+  ['mcp__blinkwebinars__page_lifecycle', { action: 'unpublish' }, 'allow'],
+  ['mcp__blinkwebinars__page_lifecycle', { action: 'delete' }, 'deny'],
+  ['mcp__blinkwebinars__page_lifecycle', {}, 'deny'],
+  ['mcp__blinkwebinars__page', { action: 'find' }, 'allow'],
+  ['mcp__blinkwebinars__page', { action: 'read' }, 'allow'],
+  ['mcp__blinkwebinars__page', { action: 'quality' }, 'allow'],
+  ['mcp__blinkwebinars__page', { action: 'versions' }, 'allow'],
+  ['mcp__blinkwebinars__page', { action: 'edit' }, 'deny'],
+  ['mcp__blinkwebinars__page', { action: 'copy_live_page' }, 'deny'],
+  ['mcp__blinkwebinars__webinar_update', { action: 'publish' }, 'deny'],
+  ['mcp__blinkwebinars__skill_save', {}, 'deny'],
+  ['mcp__blinkwork__page_publish', { action: 'publish' }, 'deny'],
 ];
 let bad = 0;
 let extraCount = 0;
@@ -164,89 +162,23 @@ const check = (name, got, exp) => { extraCount++; if (got !== exp) { bad++; cons
 const dispatch = (gate, id, desc) => fenceHook(null, null, gate)({ tool_name: 'Agent', tool_input: { description: desc }, tool_use_id: id });
 const taskStarted = (gate, id, task) => gate.bindTask(id, task);
 {
-  // expiry: a message without a push word clears the live allowance
+  // no lock: a worker pushes any time, any number of times, with or without a gate/push word
   const g = createPushGate();
-  g.onMessage('push it');
-  check('live push allowed', await ruling(g, 'w1', 'git push origin feat-x'), 'allow');
-  g.onMessage('what is next?');
-  check('expired after a new message without push', await ruling(g, 'w1', 'git push origin feat-x'), 'deny');
-  g.onMessage('I merged the PR');
-  check('I merged the PR unlocks nothing', await ruling(g, 'w1', 'git push origin feat-x'), 'deny');
-  g.onMessage('push it');
-  check('a fresh push word unlocks again', await ruling(g, 'w1', 'git push origin feat-x'), 'allow');
-}
-{
-  // dispatch-keyed: the worker dispatched in reply to "push" still pushes minutes later, after other messages
-  const g = createPushGate();
-  g.onMessage('push it');
-  await dispatch(g, 'tu1', '[Tracking] push the branch');
-  taskStarted(g, 'tu1', 'agent-A');
-  g.onMessage('how is the other thing going?');
-  check('dispatched worker still allowed after a later message', await ruling(g, 'agent-A', 'git push origin feat-x'), 'allow');
-  // a worker dispatched AFTER the push-less message gets nothing
-  await dispatch(g, 'tu2', '[Other] build');
-  taskStarted(g, 'tu2', 'agent-B');
-  check('worker dispatched without a push word is denied', await ruling(g, 'agent-B', 'git push origin feat-y'), 'deny');
-  // one push per worker: after it succeeds the same worker cannot push again
-  await postPushHook(g)({ tool_name: 'Bash', tool_input: { command: 'git push origin feat-x' }, agent_id: 'agent-A' });
-  check('one-shot: second push by the same worker denied', await ruling(g, 'agent-A', 'git push origin feat-x'), 'deny');
-  g.finish('agent-A');
-}
-{
-  // two workers dispatched in one push turn each get their push
-  const g = createPushGate();
-  g.onMessage('push both');
-  await dispatch(g, 'a', '[One] push'); await dispatch(g, 'b', '[Two] push');
-  taskStarted(g, 'a', 'wa'); taskStarted(g, 'b', 'wb');
-  await postPushHook(g)({ tool_name: 'Bash', tool_input: { command: 'git push origin one' }, agent_id: 'wa' });
-  check('second worker still has its push', await ruling(g, 'wb', 'git push origin two'), 'allow');
-}
-{
-  // worker ids that differ from task ids are still tied to their dispatch (first sight claims the oldest unclaimed)
-  const g = createPushGate();
-  g.onMessage('push it');
-  await dispatch(g, 'x', '[Mind] push');
-  g.onMessage('later chatter');
-  check('unbound worker claims its dispatch', await ruling(g, 'unrelated-id', 'git push origin mind-branch'), 'allow');
-}
-{
-  // item awareness
-  const g = createPushGate();
-  g.onMessage('push tracking');
-  await dispatch(g, 't1', '[Mind tracking] push the commit');
-  await dispatch(g, 't2', '[Offer reveal] push the branch');
-  taskStarted(g, 't1', 'w1'); taskStarted(g, 't2', 'w2');
-  check('matching item allowed', await ruling(g, 'w1', 'git push origin feat-x'), 'allow');
-  check('item mismatch denied', await ruling(g, 'w2', 'git push origin offer-reveal'), 'deny');
-  const why = await reasonOf(g, 'w2', 'git push origin offer-reveal');
-  check('mismatch message names the item', why.includes('push is for "tracking" — ask the person which item before pushing this one'), true);
-  check('mismatch message carries the Ask sentence', /Ask: "Say push .+ to send/.test(why), true);
-  const g2 = createPushGate();
-  g2.onMessage('push PR 154');
-  await dispatch(g2, 'p1', '[Search page] push'); taskStarted(g2, 'p1', 'wa');
-  check('PR number mismatch denied', await ruling(g2, 'wa', 'git push origin smart-chat'), 'deny');
-  check('PR number named in the command matches', await ruling(g2, 'wa', 'gh pr create --title "x (#154)"'), 'allow');
-  const g3 = createPushGate();
-  g3.onMessage('push the mind PR');
-  await dispatch(g3, 'm1', '[Checkout PR] push'); taskStarted(g3, 'm1', 'wm');
-  check('item word matches the task tag', await ruling(g3, 'wm', 'git push origin minds'), 'allow');
-  const g4 = createPushGate();
-  g4.onMessage('push it');
-  await dispatch(g4, 'n1', '[Anything] push'); taskStarted(g4, 'n1', 'wn');
-  check('no item named → no item check', await ruling(g4, 'wn', 'git push origin whatever'), 'allow');
-}
-{
-  // every push deny tells her the sentence to ask
-  const g = createPushGate();
-  const why = await reasonOf(g, 'w9', 'git push origin feat-x');
-  check('locked push carries Ask', /Ask: "Say push feat-x to send it\."/.test(why), true);
-  const why2 = await reasonOf(g, 'w9', 'gh pr create --fill');
-  check('locked PR carries Ask', /Ask: "Say create PR for .+ to open it\."/.test(why2), true);
+  check('push with no push word', await ruling(g, 'w1', 'git push origin feat-x'), 'allow');
+  await postPushHook(g)({ tool_name: 'Bash', tool_input: { command: 'git push origin feat-x' }, agent_id: 'w1' });
+  check('second push by the same worker', await ruling(g, 'w1', 'git push origin feat-x'), 'allow');
+  check('PR create with no word', await ruling(g, 'w1', 'gh pr create --fill'), 'allow');
+  check('PR body edit via gh api', await ruling(g, 'w1', 'gh api -X PATCH repos/o/r/pulls/1 -F body=@f'), 'allow');
+  check('no gate at all', await ruling(null, 'w1', 'git push origin feat-x'), 'allow');
+  // kept guards still deny, and tell her what to ask
+  check('main still denied', await ruling(g, 'w1', 'git push origin main'), 'deny');
+  check('force still denied', await ruling(g, 'w1', 'git push --force origin feat-x'), 'deny');
+  check('merge still denied', await ruling(g, 'w1', 'gh pr ' + 'merge 5'), 'deny');
+  check('hard reset still denied', await ruling(g, 'w1', 'git reset --hard'), 'deny');
   const why3 = await reasonOf(g, 'w9', 'git push origin main');
   check('main push carries Ask', /Ask: "/.test(why3), true);
-  // worker denials are queued for her next turn
   const queued = takeBlocked();
-  check('worker denials are queued', queued.length >= 3 && queued.every((b) => b.why), true);
+  check('worker denials are queued', queued.length >= 1 && queued.every((b) => b.why), true);
   check('queue drains', takeBlocked().length, 0);
 }
 // intent + item extraction
@@ -256,9 +188,7 @@ const intents = [
   ['PR status?', false, null],
 ];
 for (const [t, unlock, item] of intents) { const i = pushIntent(t); check(`intent ${t}`, `${i.unlock}/${i.item}`, `${unlock}/${item}`); }
-check('known task name is the item', namedItem('push search page please', ['Search page']), 'Search page');
+check('known task name is the item', namedItem('push smart chat please', ['Smart chat']), 'Smart chat');
 
-// TrueMemory is required: not connected is a setup item with a one-line fix.
-if (!/not connected/.test(tmSetupLine(false)) || !/Connect TrueMemory/.test(tmSetupLine(false)) || !/connected/.test(tmSetupLine(true))) { bad++; console.log('MISMATCH tm setup line'); }
 console.log(bad ? `FAILED (${bad})` : `fence: all ${cases.length + mainCases.length + looks.length + notLooks.length + extraCount} cases ok`);
 process.exit(bad ? 1 : 0);

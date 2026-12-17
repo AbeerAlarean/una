@@ -266,6 +266,9 @@ body{background:var(--paper);color:var(--ink);transition:background .2s,color .2
 .tgroupw{flex:none;display:flex;flex-direction:column;align-items:flex-start;padding:0 16px}
 .tgroupw:first-child{padding-left:0}
 .tgroupw+.tgroupw{border-left:1px solid var(--rule-soft)}
+.tgroupw.one{padding:0 4px}
+.tgroupw.one:first-child{padding-left:0}
+.tgroupw.one+.tgroupw.one{border-left:none}
 .tglabel{display:flex;align-items:center;gap:6px;margin:0 0 8px 2px;font-family:var(--sans);font-size:13px;font-weight:500;color:var(--pc,var(--ink-3))}
 .tglabel i{width:7px;height:7px;border-radius:50%;background:var(--pc,var(--ink-4))}
 .tgroup{display:grid;grid-auto-flow:column;grid-auto-columns:264px;gap:8px;align-items:stretch}
@@ -284,6 +287,39 @@ body{background:var(--paper);color:var(--ink);transition:background .2s,color .2
 .task .tl{display:flex;align-items:center;gap:8px;padding-left:16px;min-height:21px;font-family:var(--sans);font-size:13px;line-height:1.4;color:var(--ink-3)}
 .task .tl .tx{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task .tl .nw{color:var(--ink-2)}
+/* sub-items: one quiet line each; the "doing" one carries the accent dot */
+.subs{display:flex;flex-direction:column;gap:2px;margin:3px 0 0;padding-left:16px;min-width:0}
+.sub{display:flex;align-items:center;gap:7px;min-width:0;font-family:var(--sans);font-size:12.5px;line-height:1.4;color:var(--ink-3)}
+.sub .sx{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub .mk{flex:none;width:7px;height:7px;border-radius:50%;box-sizing:border-box;border:1.5px solid var(--ink-4)}
+.sub.doing{color:var(--ink)}
+.sub.doing .mk{background:var(--moss);border-color:var(--moss)}
+.sub.done .sx{text-decoration:line-through}
+.sub.done .mk{border:0;border-radius:0;width:9px;height:9px;background:none;display:flex;align-items:center;justify-content:center;font-size:10px;line-height:1;color:var(--ink-4)}
+.sub.done .mk::before{content:'\2713'}
+.sub .wt{flex:none;font-size:11px;font-weight:600;line-height:1;padding:2px 6px;border-radius:999px;color:var(--violet);background:var(--violet-soft);white-space:nowrap}
+.subs .smore{font-family:var(--sans);font-size:12px;color:var(--ink-4)}
+.bl-row .subs{padding-left:0;margin-top:5px}
+/* card sub-items: collapsed shows only what is being done + a counter; the counter expands the full list */
+.csubs{margin:3px 0 0;padding-left:16px;min-width:0}
+/* card sub-items: a lettered list (A, B, C) under the main task; each uses the card's own title + status styles */
+.titems{display:flex;flex-direction:column;gap:6px;margin-top:4px;min-width:0}
+.tsub{display:grid;grid-template-columns:16px minmax(0,1fr);gap:0;min-width:0;align-items:start}
+.tsub .n{font-family:var(--mono);font-size:11px;color:var(--ink-4);padding-top:3px}
+.tsub>div{min-width:0;display:flex;flex-direction:column;gap:4px}
+.task .tsub .tl{padding-left:0}
+.csubs .crow{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.csubs .cprev{flex:1 1 auto;min-width:0;display:grid;grid-template-rows:1fr;transition:grid-template-rows .22s ease}
+.csubs .cfull{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s ease}
+.csubs .cprev>div,.csubs .cfull>div{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:2px}
+.csubs.open .cprev{grid-template-rows:0fr}
+.csubs.open .cfull{grid-template-rows:1fr;margin-top:2px}
+.csubs .ccount{flex:none;margin-left:auto;font-family:var(--sans);font-size:11.5px;line-height:1.4;color:var(--ink-4);cursor:pointer;white-space:nowrap;padding:0 2px;border-radius:4px;transition:color .15s}
+.ccount::after{content:'';display:inline-block;width:5px;height:5px;margin-left:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+.ccount[aria-expanded=true]::after{transform:translateY(1px) rotate(-135deg)}
+.task:hover .ccount,.ccount:hover,.ccount:focus-visible{color:var(--moss)}
+.ccount:focus-visible{outline:2px solid var(--moss);outline-offset:1px}
+@media (prefers-reduced-motion:reduce){.csubs .cprev,.csubs .cfull{transition:none}}
 .task.changed{animation:pop .6s ease}
 .carousel{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr) 36px;align-items:center;gap:6px;width:100%;max-width:960px;margin:0 auto}
 .carr{grid-row:1;width:32px;height:32px;border-radius:50%;border:1px solid var(--rule);background:var(--card);color:var(--ink-2);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;visibility:hidden}
@@ -324,6 +360,7 @@ body{background:var(--paper);color:var(--ink);transition:background .2s,color .2
 .bl-msg.over{color:var(--garnet)}
 .bl-list{flex:1;min-height:0;overflow-y:auto;padding:0 3px 4px;pointer-events:auto;overscroll-behavior:contain}
 .bl-sec{display:none}
+.bl-act{display:flex;align-items:center;gap:6px}
 .bl-row{display:grid;grid-template-columns:23px minmax(0,1fr);gap:9px;margin:0 0 7px;padding:9px 11px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);box-shadow:0 4px 14px color-mix(in srgb,var(--ink) 8%,transparent);width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;animation:pending-in .2s ease-out both;animation-delay:calc(var(--item-index,0) * 25ms)}
 .bl-row:hover{border-color:var(--moss);box-shadow:0 7px 20px color-mix(in srgb,var(--ink) 13%,transparent);transform:translateX(-3px) scale(1.015)}
 @keyframes pending-in{from{opacity:0;transform:translateX(9px)}to{opacity:1;transform:translateX(0)}}
@@ -407,22 +444,139 @@ body{background:var(--paper);color:var(--ink);transition:background .2s,color .2
 /* the lockup: mark + lettered una, one ink; violet only on the needs-you thread */
 .mast .una-mark{height:58px;width:auto;flex:none;color:var(--ink)}
 @media (max-width:600px){.mast .una-mark{height:38px}}
+
+/* ═══ Cards / Note switch + the Note: a sticker on the chat background, top-right (v5 mockup) ═══ */
+:root{--note-w:clamp(296px,24vw,344px); --note-gx:36px;
+  --n-ink:var(--ink); --n-ink2:var(--ink-2); --n-ink3:var(--ink-3); --n-lbl:var(--ink-3);
+  --n-pen:#264b8f; --n-side:var(--ink-3); --n-red:#a32828; --n-green:#1f6b3a; --n-violet:#5a35b8;
+  --n-strike:#264b8f; --n-tick:#2c7a43; --n-donest:var(--ink-3); --n-accent:var(--amber);
+  --stick-shadow:0 1px 2px rgba(28,27,25,.05),0 6px 16px rgba(28,27,25,.06),0 18px 40px rgba(28,27,25,.06)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--n-pen:#a9c0f0; --n-red:#f09a9a; --n-green:#a3d79e; --n-violet:#c7bcff; --n-strike:#a9c0f0; --n-tick:#8dbb7c; --stick-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.38)}}
+:root[data-theme="dark"]{--n-pen:#a9c0f0; --n-red:#f09a9a; --n-green:#a3d79e; --n-violet:#c7bcff; --n-strike:#a9c0f0; --n-tick:#8dbb7c; --stick-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.38)}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:13px;height:26px;padding:2px;background:transparent}
+.seg button{border:none;background:none;font-family:var(--sans);font-size:12.5px;color:var(--ink-3);padding:0 8px;border-radius:11px;cursor:pointer;display:flex;align-items:center;gap:6px;transition:background .25s,color .25s;white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--invert);color:var(--on-invert)}
+.seg svg{width:14px;height:14px}
+.tally .model .eng{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--ink-4)}
+.noteCol{display:none}
+.pull{display:none}
+.noteWrap{position:relative;width:var(--note-w);padding:20px 22px 18px;border-radius:12px;border:1px solid transparent;overflow:visible}
+/* Fade only the decorative surface; the positioned note content stays above it. */
+.noteWrap::before{content:"";position:absolute;inset:-1px;border-radius:inherit;border:1px solid var(--rule-soft);box-shadow:var(--stick-shadow);pointer-events:none;
+  background:linear-gradient(color-mix(in srgb,var(--n-accent) 85%,transparent),color-mix(in srgb,var(--n-accent) 85%,transparent)) top/100% 3px no-repeat,var(--card);mask-image:linear-gradient(to right,#000 calc(100% - 104px),transparent calc(100% - 40px));mask-size:calc(100% + 80px) calc(100% + 80px);mask-position:center;mask-repeat:no-repeat;mask-clip:no-clip}
+.nb{position:relative;width:100%;color:var(--n-ink);font-family:var(--serif);font-variation-settings:'opsz' 18;animation:nb-settle .6s cubic-bezier(.2,.7,.2,1) both}
+@keyframes nb-settle{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+.nb .nb-h{font-family:var(--serif);font-weight:600;font-size:26px;line-height:1.1;letter-spacing:-.01em;color:var(--n-ink);display:flex;align-items:baseline;gap:12px;font-variation-settings:'opsz' 36}
+.nb .nb-h small{font-family:var(--serif);font-style:italic;font-weight:400;font-size:15px;letter-spacing:0;color:var(--n-ink3);font-variation-settings:'opsz' 16}
+.nb .nb-rule{height:1px;margin:12px 0 8px;background:var(--rule)}
+.nb .nb-empty{font-style:italic;font-size:15px;color:var(--n-ink3);padding:6px 0}
+.nb .nb-items{list-style:none;display:flex;flex-direction:column;margin:0;padding:0}
+.nb .it{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:baseline;padding:5px 0}
+.nb .it .no{font-weight:500;font-size:15px;line-height:1.4;color:var(--n-ink2)}
+.nb .it .body{font-size:16.5px;line-height:1.35;color:var(--n-ink);font-weight:500;min-width:0;overflow-wrap:anywhere}
+.nb .it .t{position:relative;display:inline}
+.nb .it .st{display:block;font-size:14px;line-height:1.4;font-weight:400;color:var(--n-pen);margin-top:2px;padding-left:1.15em;text-indent:-1.1em}
+.nb .it .st .circ,.nb .it .st .ul{text-indent:0}
+.nb .it .st::before{content:'\21B3  ';opacity:.8}
+.nb .it .st .side{color:var(--n-side)}
+.nb .it .st.red{color:var(--n-red)}
+.nb .it .st.green{color:var(--n-green)}
+.nb .it .st.violet{color:var(--n-violet)}
+.nb .circ{position:relative;display:inline-block;padding:0 9px;margin-left:-2px;margin-right:5px}
+.nb .circ::after{content:'';position:absolute;inset:-2px -2px -1px -2px;border:1.8px solid currentColor;border-radius:52% 46% 54% 44% / 62% 54% 50% 58%;transform:rotate(-2deg);opacity:.85;pointer-events:none}
+.nb .ul{position:relative}
+.nb .ul::after{content:'';position:absolute;left:0;right:0;bottom:-3px;height:5px;background:var(--n-pen);pointer-events:none;
+  -webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'><path d='M1 4 C20 1.6 40 5 60 3 S90 2 99 3.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>") no-repeat 0 0/100% 100%;
+  mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'><path d='M1 4 C20 1.6 40 5 60 3 S90 2 99 3.6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>") no-repeat 0 0/100% 100%}
+.nb .later{margin-top:8px;padding-top:8px;position:relative}
+.nb .later::before{content:'';position:absolute;top:0;left:0;right:0;height:1px;background:var(--rule)}
+.nb .later .lbl{font-style:italic;font-size:13px;color:var(--n-lbl);margin:2px 0 2px 2px}
+.nb .later .lbl a{color:inherit;text-decoration:underline;cursor:pointer}
+.nb .nb-sub{list-style:none;margin:4px 0 0;padding:0}
+.nb .it.nsub{grid-template-columns:20px minmax(0,1fr);padding:3px 0}
+.nb .it.nsub .no{font-size:13.5px;color:var(--n-ink3)}
+.nb .it.nsub .body{font-size:15px}
+.nb .it.nsub .st{font-size:13.5px}
+.nb .it.low .no{opacity:.6}
+.nb .it.low .body{font-size:15.5px;opacity:.72}
+.nb .it.low .st{font-size:13.5px;opacity:.78}
+.nb .it.done .no{color:var(--n-tick);opacity:.9;font-size:15px}
+.nb .it.done .body{font-size:15.5px;opacity:.7;color:var(--n-ink2)}
+.nb .it.done .t::after{content:'';position:absolute;left:-5px;right:-6px;top:50%;height:10px;margin-top:-5px;pointer-events:none;background:var(--n-strike);
+  -webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'><path d='M1 6.4 C14 3.2 26 7.6 40 4.8 S66 6.8 80 3.8 S94 5.6 99 4.2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/><path d='M3 5 C20 7.6 34 3.6 52 6 S82 4 98 6.4' fill='none' stroke='black' stroke-opacity='.7' stroke-width='1.3' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>") no-repeat 0 0/100% 100%;
+  mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'><path d='M1 6.4 C14 3.2 26 7.6 40 4.8 S66 6.8 80 3.8 S94 5.6 99 4.2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' vector-effect='non-scaling-stroke'/><path d='M3 5 C20 7.6 34 3.6 52 6 S82 4 98 6.4' fill='none' stroke='black' stroke-opacity='.7' stroke-width='1.3' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>") no-repeat 0 0/100% 100%}
+.nb .it.done .st{font-size:13.5px;color:var(--n-donest)}
+.nb .it.done .st::before{content:'\2713  ';color:var(--n-tick)}
+/* Note mode, desktop: center the chat and note together using the existing chat width. */
+@media (min-width:761px){
+  body[data-view=note]{display:grid;grid-template-rows:auto 22px minmax(0,1fr) auto auto auto auto;--note-edge:max(40px,calc((100vw - 800px - var(--note-w) - 52px)/2))}
+  body[data-view=note] .tasks,body[data-view=note] .backlog{display:none!important}
+  body[data-view=note] .mast{grid-area:1/1}
+  body[data-view=note] .act{grid-area:2/1}
+  body[data-view=note] .thread{grid-area:3/1}
+  body[data-view=note] .inputbar{grid-area:4/1/8;display:grid;grid-template-rows:subgrid}
+  body[data-view=note] .inputbar>*{width:100%}
+  body[data-view=note] .chips{grid-row:1}
+  body[data-view=note] .input-in{grid-row:2}
+  body[data-view=note] .hint{grid-row:3}
+  body[data-view=note] .mic-hint{grid-row:4}
+  body[data-view=note] .noteCol{display:flex;grid-area:2/1/5;justify-self:end;margin-right:calc(var(--note-edge) - 24px);width:calc(var(--note-w) + var(--note-gx));min-height:0;z-index:5;padding:16px 24px 0 12px}
+  body[data-view=note] .noteWrap{display:flex;min-height:0}
+  body[data-view=note] .nb{display:flex;flex-direction:column;min-height:0}
+  body[data-view=note] .nb-h,body[data-view=note] .nb-rule{flex:none}
+  body[data-view=note] .nb-body{min-height:0;overflow-y:auto;overflow-x:hidden}
+  body[data-view=note] .noteCol::-webkit-scrollbar{width:0}
+  body[data-view=note] .thread{padding:22px calc(var(--note-w) + 52px + var(--note-edge)) 28px var(--note-edge);-webkit-mask:linear-gradient(transparent,#000 22px);mask:linear-gradient(transparent,#000 22px)}
+  body[data-view=note] .inputbar,body[data-view=note] .act{padding-left:var(--note-edge);padding-right:calc(var(--note-w) + 52px + var(--note-edge))}
+  body[data-view=note] .thread-in,body[data-view=note] .input-in,body[data-view=note] .chips,body[data-view=note] .mic-hint,body[data-view=note] .hint{max-width:800px}
+}
+/* Note mode, phone: the note hangs from the top bar; pull the tab down to open it */
+@media (max-width:760px){
+  body[data-view=note] .tasks,body[data-view=note] .backlog{display:none!important}
+  body[data-view=note] .noteCol{display:block;flex:none;background:var(--paper);border-bottom:1px solid var(--rule);overflow:hidden;max-height:102px;position:relative;z-index:5;transition:max-height .6s cubic-bezier(.2,.7,.2,1)}
+  body[data-view=note] .noteCol.open{max-height:62vh;display:flex;flex-direction:column}
+  .noteCol.open .pull{flex:none}
+  .noteCol.open .noteWrap,.noteCol.open .nb{display:flex;flex-direction:column;min-height:0}
+  .noteCol.open .nb-h,.noteCol.open .nb-rule{flex:none}
+  .noteCol.open .nb-body{min-height:0;overflow-y:auto;overflow-x:hidden}
+  .noteWrap{width:auto;border:none;border-radius:0;box-shadow:none;overflow:visible;padding:22px 20px 24px}
+  .noteWrap::before{inset:0;border:0;box-shadow:none}
+  .noteCol:not(.open) .nb{animation:none}
+  body[data-view=note] .pull{display:flex;position:relative;z-index:2;align-items:center;justify-content:center;gap:8px;margin:0;padding:8px 0;font-family:var(--serif);font-style:italic;font-size:15px;color:var(--ink-3);background:var(--paper);border:none;border-bottom:1px solid var(--rule);cursor:pointer;width:100%}
+  .pull::before{content:'';width:34px;height:4px;border-radius:2px;background:var(--rule);position:absolute;top:3px;left:50%;margin-left:-17px}
+  .pull svg{width:14px;height:14px;transition:transform .4s cubic-bezier(.2,.7,.2,1)}
+  .pull[aria-expanded=true] svg{transform:rotate(180deg)}
+}
+/* phone: the top bar wraps so the Cards / Note switch is always reachable */
+@media (max-width:760px){
+  .mast{flex-wrap:wrap;padding-top:14px;gap:6px 10px}
+  .mast .una-mark{height:38px}
+  .mast .r{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+  .mast .time{display:none}
+}
+@media (prefers-reduced-motion:reduce){.nb,.noteCol,.pull svg{animation:none!important;transition-duration:.01s!important}}
 </style>
 </head>
 <body>
   <div class="mast">
     <div class="name"><svg class="una-mark" id="unaMark" data-state="idle" role="img" aria-label="una" xmlns="http://www.w3.org/2000/svg" viewBox="13 7 212.1 108.4" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><g class="sm-body"><path class="sm-ghost" d="M18 50L18 44A32 32 0 0 1 82 44A8 8 0 0 1 74 52L42 52A8 8 0 0 0 34 60L34 92.4C34 103.04 50 103.04 50 92.4L50 70.4C50 59.76 66 59.76 66 70.4L66 110.4"/><path class="sm-draw" pathLength="1" d="M18 50L18 44A32 32 0 0 1 82 44A8 8 0 0 1 74 52L42 52A8 8 0 0 0 34 60L34 92.4C34 103.04 50 103.04 50 92.4L50 70.4C50 59.76 66 59.76 66 70.4L66 110.4"/><path class="sm-tail" d="M66 70.4L66 110.4"/></g><g class="sm-word"><path d="M107.4 12L107.4 39A13 13 0 0 0 133.4 39L133.4 12"/><path d="M151.4 52L151.4 25A13 13 0 0 1 177.4 25L177.4 52"/><path d="M220.4 25A13 13 0 0 0 194.4 25L194.4 39A13 13 0 0 0 220.4 39"/><path d="M220.4 12L220.4 52"/></g></svg></div>
-    <div class="r"><div class="tmwrap"><button class="tmpill" id="tmPill" type="button" aria-haspopup="true" aria-expanded="false"><span class="dot"></span><span id="tmLabel">Connect TrueMemory</span></button><div class="tmpop" id="tmPop" role="dialog" aria-label="TrueMemory"></div></div><select class="modelpick" id="modelPick" aria-label="Model una thinks on" title="Model una thinks on"></select><button class="themebtn" id="themeBtn" aria-label="Switch light or dark"></button><button class="pintoggle" id="pinToggle" aria-controls="pins">Pinned</button><div class="time" id="time"></div></div>
+    <div class="r"><div class="tmwrap"><button class="tmpill" id="tmPill" type="button" aria-haspopup="true" aria-expanded="false"><span class="dot"></span><span id="tmLabel">Connect TrueMemory</span></button><div class="tmpop" id="tmPop" role="dialog" aria-label="TrueMemory"></div></div><select class="modelpick" id="modelPick" aria-label="Model una thinks on" title="Model una thinks on"></select><button class="themebtn" id="themeBtn" aria-label="Switch light or dark"></button><button class="pintoggle" id="pinToggle" aria-controls="pins">Pinned</button><div class="seg" id="viewSwitch" role="group" aria-label="Cards or Note"><button type="button" data-view="cards" aria-pressed="true" title="Cards" aria-label="Cards"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="2.5" width="5.5" height="5" rx="1"/><rect x="9" y="2.5" width="5.5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5.5" height="4" rx="1"/></svg></button><button type="button" data-view="note" aria-pressed="false" title="Note" aria-label="Note"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 2.5h8l2.5 2.5v8.5H3z"/><path d="M5.5 7h5M5.5 9.5h5"/></svg></button></div><div class="time" id="time"></div></div>
   </div>
   <aside class="pins" id="pins" aria-label="Pinned answers">
     <header><b>Pinned</b><span class="ph-r"><button id="pinClear" class="pinclear" type="button">Clear all</button><button id="pinClose" aria-label="Close pinned">×</button></span></header>
     <div class="pinlist" id="pinList"></div>
   </aside>
   <div class="tasks hasnone" id="tasks">
-    <div class="taskbar"><button class="tbtn chev" id="taskChev" aria-label="Collapse or expand main tasks" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><span class="lbl">Focus</span><span class="mini" id="taskMini"></span><button class="loadbtn" id="loadBtn" type="button" aria-label="Show pending items" aria-expanded="false"><span class="ld"></span><span id="loadTxt">Pending</span></button><button class="tbtn pin" id="taskPin" aria-label="Keep main tasks open" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2.5 3.24H6.5z"/><path d="M8 3h8"/></svg></button></div>
-    <div class="tasks-body"><div class="carousel"><button class="carr prev" id="carPrev" aria-label="Previous tasks" type="button">‹</button><div class="tasks-in" id="tasksIn"></div><button class="carr next" id="carNext" aria-label="More tasks" type="button">›</button></div><aside class="backlog" id="backlog" aria-label="Pending items"><div class="bl-hd"><div><div class="bl-t">Pending</div><div class="bl-sub" id="blSub"></div></div><button class="tbtn" id="blClose" aria-label="Close">×</button></div><div class="bl-meter"><i id="blBar"></i></div><div class="bl-msg" id="blMsg"></div><div class="bl-list" id="blList"></div></aside></div>
+    <div class="taskbar"><button class="tbtn chev" id="taskChev" aria-label="Collapse or expand main tasks" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><span class="lbl">Focus</span><span class="mini" id="taskMini"></span><button class="loadbtn" id="loadBtn" type="button" aria-label="Show pending items" aria-expanded="false"><span class="ld"></span><span id="loadTxt">Pending</span></button><button class="tbtn" id="lowToggle" type="button" aria-pressed="true" title="Show low items" aria-label="Show low items"><span class="ico-off"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg></span><span class="ico-on" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span></button><button class="tbtn pin" id="taskPin" aria-label="Keep main tasks open" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2.5 3.24H6.5z"/><path d="M8 3h8"/></svg></button></div>
+    <div class="tasks-body"><div class="carousel"><button class="carr prev" id="carPrev" aria-label="Previous tasks" type="button">‹</button><div class="tasks-in" id="tasksIn"></div><button class="carr next" id="carNext" aria-label="More tasks" type="button">›</button></div><aside class="backlog" id="backlog" aria-label="Pending items"><div class="bl-hd"><div><div class="bl-t">Pending</div><div class="bl-sub" id="blSub"></div></div><div class="bl-act"><button class="tbtn" id="blClose" aria-label="Close">×</button></div></div><div class="bl-meter"><i id="blBar"></i></div><div class="bl-msg" id="blMsg"></div><div class="bl-list" id="blList"></div></aside></div>
   </div>
   <div class="act" id="act"></div>
+
+  <aside class="noteCol" id="noteCol" aria-label="Note">
+    <button class="pull" id="pull" type="button" aria-expanded="false"><span id="pullTxt">my list</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 6 5 5 5-5"/></svg></button>
+    <div class="noteWrap"><div class="nb" id="nb"></div></div>
+  </aside>
 
   <div class="thread" id="thread"><div class="thread-in" id="threadIn"></div></div>
 
@@ -570,7 +724,8 @@ let currentModel = '';
 function addUna(text, model){
   const d = document.createElement('div');
   d.className = 'msg tally';
-  const chip = (model||currentModel) ? `<span class="model">${esc(model||currentModel)}</span>` : '';
+  const label = `Claude · ${model||currentModel||''}`.replace(/ · $/,'');
+  const chip = (model||currentModel) ? `<span class="model" title="Answered by Claude"><i class="eng claude"></i>${esc(label)}</span>` : '';
   d.innerHTML = tallyHtml(text) + chip;
   d.querySelectorAll('.row').forEach(r=>{
     r.addEventListener('click',()=>{
@@ -590,7 +745,7 @@ function addUna(text, model){
 
 // ── pins: kept in this browser; one pin per topic, updated with the latest answer ──
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76V6h6v4.76l2.5 3.24H6.5z"/><path d="M8 3h8"/></svg>';
-const PIN_STORE = 'una.pins';
+const PIN_STORE = 'sahar.pins';
 function loadPins(){ try{ return JSON.parse(localStorage.getItem(PIN_STORE)||'[]'); }catch(e){ return []; } }
 function savePins(p){ try{ localStorage.setItem(PIN_STORE, JSON.stringify(p)); }catch(e){} renderPins(); }
 function textKey(t){ let h=0; for(let i=0;i<t.length;i++){ h=(h*31+t.charCodeAt(i))|0; } return 'k'+(h>>>0).toString(36)+t.length; }
@@ -625,7 +780,7 @@ function openPinMenu(msgEl, anchor, text){
 document.addEventListener('click', closePinMenu);
 const pinsEl = document.getElementById('pins');
 const pinToggle = document.getElementById('pinToggle');
-function openPins(on){ pinsEl.classList.toggle('open', on); document.body.classList.toggle('pinsopen', on); try{ localStorage.setItem('una.pinsOpen', on?'1':'0'); }catch(e){} }
+function openPins(on){ pinsEl.classList.toggle('open', on); document.body.classList.toggle('pinsopen', on); try{ localStorage.setItem('sahar.pinsOpen', on?'1':'0'); }catch(e){} }
 pinToggle.addEventListener('click', ()=>{ const on=!pinsEl.classList.contains('open'); if(on) openBacklog(false); openPins(on); });
 document.getElementById('pinClose').addEventListener('click', ()=>openPins(false));
 document.getElementById('pinClear').addEventListener('click', (e)=>{ e.preventDefault(); e.stopPropagation(); if(loadPins().length && window.confirm('Unpin everything?')){ savePins([]); openPins(true); } });
@@ -654,7 +809,7 @@ function renderPins(){
   });
 }
 renderPins();
-try{ if(localStorage.getItem('una.pinsOpen')==='1' && window.innerWidth>=1180) openPins(true); }catch(e){}
+try{ if(localStorage.getItem('sahar.pinsOpen')==='1' && window.innerWidth>=1180) openPins(true); }catch(e){}
 function addWorker(w){
   const d = document.createElement('div');
   d.className = 'msg worker';
@@ -677,7 +832,7 @@ let busy=false, workers=0, needsCount=0;
 const markEl = document.getElementById('unaMark');
 function paintMark(){ markEl.dataset.state = needsCount ? 'needs' : (busy || workers) ? 'working' : 'idle'; }
 function refreshAct(){ setAct(busy ? null : (workers ? `${workers} worker${workers===1?'':'s'} running` : null)); paintMark(); }
-function setBusy(b){ busy=b; if(b) showBreath(); else hideBreath(); refreshAct(); }
+function setBusy(b){ busy=b; if(b) showBreath(); else hideBreath(); refreshAct(); input.placeholder = b ? 'Add or redirect — she folds it into what she is doing…' : 'Say it…'; }
 function autoGrow(){input.style.height='auto';input.style.height=Math.min(input.scrollHeight,160)+'px'}
 
 // Sending never waits: the message goes straight to her; replies arrive on /events.
@@ -767,12 +922,20 @@ else {
 }
 
 let lastSentMessage = null;
+// a stopped message goes back into the box once: never appended on top of itself
+function restoreInto(current, text){
+  const parts = String(current||'').split(/\n\n/).filter(p=>p.trim());
+  if(!text) return String(current||'');
+  if(parts.length && parts.every(p=>p.trim()===String(text).trim())) return String(text);
+  if(String(current||'').includes(text)) return String(current);
+  return current ? `${current}${/\s$/.test(current)?'':'\n\n'}${text}` : text;
+}
 function restoreLastMessage(){
   if(!lastSentMessage) return false;
   const msg = lastSentMessage;
   lastSentMessage = null;
   const current = input.value;
-  if(msg.text) input.value = current ? `${current}${/\s$/.test(current)?'':'\n\n'}${msg.text}` : msg.text;
+  if(msg.text) input.value = restoreInto(current, msg.text);
   for(const a of msg.attachments||[]){
     if(!pendingFiles.some(f=>f.name===a.name)) pendingFiles.push({id:Math.random().toString(36).slice(2),label:a.label||a.name,type:a.type||'application/octet-stream',name:a.name,uploading:false,previewUrl:null});
   }
@@ -780,13 +943,23 @@ function restoreLastMessage(){
   return true;
 }
 
+// the same text glued together several times (a box that piled up copies) is sent once
+function collapseCopies(t){
+  for(let again=true;again;){ again=false;
+    for(let k=12;k>=2&&!again;k--) for(const sep of ['\n\n','\n',' ','']){
+      const u=(t.length-(k-1)*sep.length)/k; if(!Number.isInteger(u)||u<12) continue;
+      const x=t.slice(0,u); if(Array(k).fill(x).join(sep)===t){ t=x.trim(); again=true; break; }
+    } }
+  return t;
+}
 async function send(text, hidden){
   text = (text ?? input.value).trim();
+  if(!hidden) text = collapseCopies(text);
   if(!hidden && pendingFiles.some(f => f.uploading)){ setAct('still uploading — one moment'); return; }
   const attachments = hidden ? [] : pendingFiles.filter(f => f.name).map(f => ({ name: f.name, label: f.label, type: f.type }));
   if(!text && attachments.length === 0) return;
   if(!hidden) lastSentMessage = {text,attachments};
-  if(!hidden){ input.value=''; input.style.height='auto'; pendingFiles = []; renderChips(); jumpDown(); }
+  if(!hidden){ input.value=''; input.style.height='auto'; pendingFiles = []; renderChips(); jumpDown(); if(busy) setAct('folding it in…'); }
   try{
     const res = await fetch('/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text, hidden:!!hidden, attachments})});
     if(!res.ok) addUna('That didn\'t reach me — try again.');
@@ -805,13 +978,50 @@ input.addEventListener('input',autoGrow);
 let openCount = 0;
 const LOAD_OK = 6, LOAD_HEAVY = 9;
 const backlogEl = document.getElementById('backlog'), loadBtn = document.getElementById('loadBtn'), tasksEl = document.getElementById('tasks');
+function subsHtml(list, onlyActive){
+  let a = Array.isArray(list) ? list.map(e=>typeof e==='string'?{name:e,state:'next'}:e).filter(e=>e&&e.name) : [];
+  if(onlyActive) a = a.filter(e=>e.state==='doing'||e.state==='waiting');
+  if(!a.length) return '';
+  const lines = a.slice(0,5).map(e=>{ const st=['doing','next','waiting','done'].includes(e.state)?e.state:'next'; const n=esc(e.name);
+    return `<div class="sub ${st}" title="${n}"><i class="mk"></i><span class="sx">${n}</span>${st==='waiting'?'<span class="wt">waits on you</span>':''}</div>`; }).join('');
+  return `<div class="subs">${lines}${a.length>5?`<div class="smore">+${a.length-5} more</div>`:''}</div>`;
+}
+const openSubs = new Set(); // task names whose sub-items are expanded; survives live refreshes
+function subLine(e){ const st=['doing','next','waiting','done'].includes(e.state)?e.state:'next'; const n=esc(e.name);
+  return `<div class="sub ${st}" title="${n}"><i class="mk"></i><span class="sx">${n}</span>${st==='waiting'?'<span class="wt">waits on you</span>':''}</div>`; }
+function cardSubsHtml(list, taskName){
+  const a = Array.isArray(list) ? list.map(e=>typeof e==='string'?{name:e,state:'next'}:e).filter(e=>e&&e.name) : [];
+  if(!a.length) return '';
+  const doing = a.filter(e=>e.state==='doing').slice(0,2);
+  const more = a.length - doing.length;
+  const open = openSubs.has(taskName);
+  const label = open ? 'Hide' : (doing.length ? `${more} more ` : `${a.length} sub-item${a.length===1?'':'s'} `);
+  const counter = (more>0 || open) ? `<span class="ccount" role="button" tabindex="0" aria-expanded="${open}" data-more="${more}" data-total="${a.length}" data-doing="${doing.length}" aria-label="Sub-items: ${a.length}">${label}</span>` : '';
+  return `<div class="csubs${open?' open':''}" data-name="${esc(taskName)}"><div class="crow"><div class="cprev"><div>${doing.map(subLine).join('')}</div></div>${counter}</div><div class="cfull"><div>${a.map(subLine).join('')}</div></div></div>`;
+}
+function setSubsOpen(box, open){
+  const name = box.dataset.name; open ? openSubs.add(name) : openSubs.delete(name);
+  box.classList.toggle('open', open);
+  const c = box.querySelector('.ccount'); if(!c) return;
+  c.setAttribute('aria-expanded', String(open));
+  const more=+c.dataset.more, total=+c.dataset.total, doing=+c.dataset.doing;
+  c.textContent = open ? 'Hide' : (doing ? `${more} more ` : `${total} sub-item${total===1?'':'s'} `);
+}
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') document.querySelectorAll('.csubs.open').forEach(b=>setSubsOpen(b,false)); });
+let lowHidden = true; try{ const v = localStorage.getItem('sahar.blHideLow'); if(v!==null) lowHidden = v==='1'; }catch(e){}  // first-ever load: focus only
+let lastBacklog = [];
+function setLowHidden(on){ lowHidden = on; try{ localStorage.setItem('sahar.blHideLow', on?'1':'0'); }catch(e){} if(on) openBacklog(false); renderBacklog(lastBacklog); }
 function renderBacklog(all){
+  lastBacklog = all;
   const open = (Array.isArray(all)?all:[]).filter(t=>!['merged','done','live'].includes(t.stage));
   openCount = open.length;
   const pending = open.filter(t=>t.focus===false);
   const lvl = openCount > LOAD_HEAVY ? 'over' : openCount > LOAD_OK ? 'heavy' : '';
   loadBtn.className = 'loadbtn ' + lvl;
-  document.getElementById('loadTxt').textContent = pending.length ? `${pending.length} pending` : 'Pending';
+  document.getElementById('loadTxt').textContent = lowHidden ? (pending.length ? `${pending.length} low hidden` : 'No low items') : (pending.length ? `${pending.length} pending` : 'Pending');
+  const lt = document.getElementById('lowToggle'), tip = lowHidden ? 'Show low items' : 'Hide low items';
+  lt.title = tip; lt.setAttribute('aria-label', tip); lt.setAttribute('aria-pressed', String(lowHidden));
+  lt.querySelector('.ico-off').style.display = lowHidden ? '' : 'none'; lt.querySelector('.ico-on').style.display = lowHidden ? 'none' : '';
   document.getElementById('blSub').textContent = `${pending.length} item${pending.length===1?'':'s'}`;
   const bar = document.getElementById('blBar'); bar.className = lvl; bar.style.width = Math.min(100, Math.round(openCount/12*100)) + '%';
   const near = pending.filter(t=>['safe','ready','test','checking','pr'].includes(t.stage)).map(t=>t.title||t.name);
@@ -822,9 +1032,8 @@ function renderBacklog(all){
     : near.length ? `Room to breathe. Nearly done: ${near.slice(0,2).join(', ')}.` : 'Room to breathe.';
   const row = (t,i)=>{ const status=t.pendingStatus||(t.state==='waiting'?'Waiting':'On hold'); const sl=status.toLowerCase();
     const kind=/on hold|your word/.test(sl)?'hold':/you|reminder/.test(sl)?'you':/^waiting on /.test(sl)?'waiting':'';
-    return `<button class="bl-row" style="--item-index:${i}" data-name="${esc(t.name)}"><span class="n">${i+1}</span><span><div class="t">${esc(t.title||t.name)}</div><div class="m">${t.project?`<span class="pj" style="${projColor(t.project)}">${esc(t.project)}</span>`:''}<span class="wait ${kind}">${esc(status)}</span></div>${t.line?`<div class="m">${esc(t.line)}</div>`:''}</span></button>`; };
-  document.getElementById('blList').innerHTML = pending.length
-    ? `<div class="bl-sec">Pending, in priority order</div>${pending.map(row).join('')}` : '';
+    return `<button class="bl-row" style="--item-index:${i}" data-name="${esc(t.name)}"><span class="n">${i+1}</span><span><div class="t">${esc(t.title||t.name)}</div><div class="m">${t.project?`<span class="pj" style="${projColor(t.project)}">${esc(t.project)}</span>`:''}<span class="wait ${kind}">${esc(status)}</span></div>${t.line?`<div class="m">${esc(t.line)}</div>`:''}${subsHtml(t.subtasks,true)}</span></button>`; };
+  document.getElementById('blList').innerHTML = pending.length ? `<div class="bl-sec">Pending, in priority order</div>${pending.map(row).join('')}` : '';
   document.querySelectorAll('#blList .bl-row').forEach(b=>b.addEventListener('click',()=>ask(`Where is ${b.dataset.name}?`)));
 }
 function positionBacklog(){
@@ -833,10 +1042,11 @@ function positionBacklog(){
   backlogEl.style.top=`${top}px`;
 }
 window.addEventListener('resize',positionBacklog);
-function openBacklog(on){ backlogEl.classList.toggle('open', on); tasksEl.classList.toggle('show-pending', on); loadBtn.setAttribute('aria-expanded', on?'true':'false'); try{ localStorage.setItem('una.blOpen', on?'1':'0'); }catch(e){} }
-loadBtn.addEventListener('click', e=>{ e.stopPropagation(); openBacklog(!backlogEl.classList.contains('open')); });
+function openBacklog(on){ backlogEl.classList.toggle('open', on); tasksEl.classList.toggle('show-pending', on); loadBtn.setAttribute('aria-expanded', on?'true':'false'); try{ localStorage.setItem('sahar.blOpen', on?'1':'0'); }catch(e){} }
+loadBtn.addEventListener('click', e=>{ e.stopPropagation(); if(lowHidden){ setLowHidden(false); return; } openBacklog(!backlogEl.classList.contains('open')); });
+document.getElementById('lowToggle').addEventListener('click', e=>{ e.stopPropagation(); setLowHidden(!lowHidden); });
 document.getElementById('blClose').addEventListener('click', ()=>openBacklog(false));
-try{ if(localStorage.getItem('una.blOpen')==='1' && window.innerWidth>=1180) openBacklog(true); }catch(e){}
+try{ if(!lowHidden && localStorage.getItem('sahar.blOpen')==='1' && window.innerWidth>=1180) openBacklog(true); }catch(e){}
 
 // ── which model she thinks on — switch to save tokens ──
 const modelPick = document.getElementById('modelPick');
@@ -847,18 +1057,27 @@ modelPick.addEventListener('change', async ()=>{ const id = modelPick.value; try
 const STAGE_POS = { plan:0, build:1, fix:1, verify:2, ready:2, test:2, pr:3, review:3, checking:4, safe:4, merged:5, done:5, live:5 };
 const STAGE_LABEL = { plan:'Planning', build:'Building', fix:'Fixing', verify:'Proving it works', ready:'Ready for your test', test:'You\'re testing', pr:'PR up', review:'PR up', checking:'Merge safety check', safe:'Safe to merge', merged:'Merged', done:'Merged', live:'Live' };
 let lastTaskKeys = {};
-// one steady colour per product, so different products read apart at a glance
+// card sub-items: same stage words and signal chips as the main tasks
+function itemSig(it){ return it.state==='needs-you' ? ['needs','Needs you'] : it.state==='blocked' ? ['blocked','Blocked'] : it.stage==='verify' ? ['verify','Not checked yet'] : it.stage==='safe' ? ['safe','Your merge'] : null; }
+function itemText(it){ const sig=itemSig(it); return `${STAGE_LABEL[it.stage]||'Building'}${it.now?' · '+it.now:''}${sig?' · '+sig[1]:''}`; }
+function cardItemsHtml(items){
+  if(!Array.isArray(items) || !items.length) return '';
+  return `<div class="titems">${items.map((it,i)=>{ const sig=itemSig(it); const L=String.fromCharCode(65+i);
+    return `<div class="tsub"><span class="n">${L}.</span><div><div class="tn"><span>${esc(it.name)}</span></div><div class="tl"><span class="tx">${esc(STAGE_LABEL[it.stage]||'Building')}${it.now?` · <span class="nw">${esc(it.now)}</span>`:''}</span>${sig?`<span class="sig ${sig[0]}">${sig[1]}</span>`:''}</div></div></div>`; }).join('')}</div>`;
+}
+// one steady colour per product, so BlinkWork and BlinkWebinars read apart at a glance
 const PROJ_HUES = [[0,'#c47a2c',''],[0,'#3f7fb5',''],[0,'#7d5bb0',''],[0,'#2f8a7a',''],[0,'#b5566b',''],[0,'#6b7f3a','']];
 function projColor(p){ let h=0; for(const c of p.toLowerCase()) h=(h*31+c.charCodeAt(0))|0; const [,fg,bg]=PROJ_HUES[Math.abs(h)%PROJ_HUES.length]; return `--pc:${fg};--pb:${bg}`; }
 function renderTasks(tasks){
+  lastAllTasks = Array.isArray(tasks) ? tasks : []; renderNote();
   renderBacklog(tasks);
   needsCount = Array.isArray(tasks) ? tasks.filter(t=>t.state==='needs-you'||t.state==='blocked').length : 0; paintMark();
   if(Array.isArray(tasks)) tasks = tasks.filter(t=>t.focus!==false);
   const el = document.getElementById('tasksIn');
   const box = document.getElementById('tasks');
-  if(!Array.isArray(tasks) || (!tasks.length && !openCount)){ el.innerHTML=''; box.classList.add('hasnone'); requestAnimationFrame(positionBacklog); return; }
+  if(!Array.isArray(tasks) || (!tasks.filter(t=>!['merged','done','live'].includes(t.stage)).length && !openCount)){ el.innerHTML=''; box.classList.add('hasnone'); requestAnimationFrame(positionBacklog); return; }
   box.classList.remove('hasnone');
-  const shown = []; { const order=[]; for(const t of tasks.filter(t=>!['merged','done','live'].includes(t.stage))){ const k=t.project||''; if(!order.includes(k)) order.push(k); } for(const k of order) shown.push(...tasks.filter(t=>(t.project||'')===k && !['merged','done','live'].includes(t.stage))); }
+  const shown = tasks.filter(t=>!['merged','done','live'].includes(t.stage)); // file order, no grouping
   document.getElementById('taskMini').innerHTML = shown.map(t=>{ const c = t.state==='blocked'?'blocked':t.state==='needs-you'?'needs':(t.running?'run':(t.state==='moving'?'moving':'')); return `<i class="${c}" title="${esc(t.title||t.name)}"></i>`; }).join('');
   const card = (t)=>{
     const done = ['merged','done','live'].includes(t.stage);
@@ -866,19 +1085,22 @@ function renderTasks(tasks){
     const stage = STAGE_LABEL[t.stage] || 'Building';
     const sig = t.state==='needs-you' ? ['needs','Needs you'] : t.state==='blocked' ? ['blocked','Blocked'] : t.stage==='verify' ? ['verify','Not checked yet'] : t.stage==='safe' ? ['safe','Your merge'] : null;
     const step = (STAGE_POS[t.stage] ?? 1) + 1;
-    const tip = `${stage} (step ${step} of 6)${t.now?' — '+t.now:''}${t.running?' · '+t.running+' working':''}`;
-    return `<button class="task ${cls}" data-name="${esc(t.name)}" title="${esc(tip)}" aria-label="${esc(t.project?t.project+' — ':'')}${esc(t.title||t.name)}: ${esc(stage)}${sig?'. '+sig[1]:''}${t.now?'. '+esc(t.now):''}">
+    const items = Array.isArray(t.items) ? t.items : [];
+    const tip = `${stage} (step ${step} of 6)${t.now?' — '+t.now:''}${t.running?' · '+t.running+' working':''}${items.map((it,i)=>`\n${String.fromCharCode(65+i)}. ${it.name}: ${itemText(it)}`).join('')}`;
+    return `<button class="task ${cls}" data-name="${esc(t.name)}" title="${esc(tip)}" aria-label="${esc(t.project?t.project+' — ':'')}${esc(t.title||t.name)}: ${esc(stage)}${sig?'. '+sig[1]:''}${t.now?'. '+esc(t.now):''}${esc(items.map((it,i)=>`. ${String.fromCharCode(65+i)}. ${it.name}: ${itemText(it)}`).join(''))}">
       <div class="tn"><i class="dot"></i><span>${esc(t.title||t.name)}</span></div>
       <div class="tl"><span class="tx">${esc(stage)}${t.now?` · <span class="nw">${esc(t.now)}</span>`:''}</span>${sig?`<span class="sig ${sig[0]}">${sig[1]}</span>`:''}</div>
+      ${cardItemsHtml(items)}
+      ${cardSubsHtml(t.subtasks,t.name)}
     </button>`;
   };
-  const groups = [];
   tasks = tasks.filter(t=>!['merged','done','live'].includes(t.stage));
-  for(const t of tasks){ const k = t.project || ''; let g = groups.find(x=>x.k===k); if(!g){ g={k,items:[]}; groups.push(g); } g.items.push(t); }
-  el.innerHTML = groups.map(g=>`<div class="tgroupw">${g.k?`<div class="tglabel" style="${projColor(g.k)}"><i></i>${esc(g.k)}</div>`:''}<div class="tgroup">${g.items.map(card).join('')}</div></div>`).join('');
+  el.innerHTML = tasks.map(t=>`<div class="tgroupw one">${t.project?`<div class="tglabel" style="${projColor(t.project)}"><i></i>${esc(t.project)}</div>`:''}<div class="tgroup">${card(t)}</div></div>`).join('');
   el.querySelectorAll('.task').forEach(b=>b.addEventListener('click',()=>ask(`Where is ${b.dataset.name}?`)));
+  el.querySelectorAll('.ccount').forEach(c=>{ const box=c.closest('.csubs'); const tog=e=>{ e.preventDefault(); e.stopPropagation(); setSubsOpen(box, !box.classList.contains('open')); };
+    c.addEventListener('click', tog); c.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' ') tog(e); }); });
   const next = {};
-  for(const t of tasks){ next[t.name] = `${t.stage}|${t.state}|${t.running}`; }
+  for(const t of tasks){ next[t.name] = `${t.stage}|${t.state}|${t.running}|${(t.items||[]).map(it=>it.stage+'/'+it.state).join(',')}`; }
   el.querySelectorAll('.task').forEach(b=>{ const k=b.dataset.name; if(lastTaskKeys[k] && lastTaskKeys[k]!==next[k]){ b.classList.add('changed'); setTimeout(()=>b.classList.remove('changed'),700);} });
   lastTaskKeys = next;
   if(!trackEl.dataset.ready){ trackEl.scrollLeft = 0; trackEl.dataset.ready = '1'; }
@@ -910,8 +1132,8 @@ const MOON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 const themeBtn=document.getElementById('themeBtn');
 function isDark(){ const t=document.documentElement.dataset.theme; return t ? t==='dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
 function paintThemeBtn(){ themeBtn.innerHTML = isDark() ? SUN : MOON; themeBtn.title = isDark() ? 'Light theme' : 'Dark theme'; }
-try{ const saved=localStorage.getItem('una.theme'); if(saved) document.documentElement.dataset.theme=saved; }catch(e){}
-themeBtn.addEventListener('click',()=>{ const next=isDark()?'light':'dark'; document.documentElement.dataset.theme=next; try{localStorage.setItem('una.theme',next);}catch(e){} paintThemeBtn(); });
+try{ const saved=localStorage.getItem('sahar.theme'); if(saved) document.documentElement.dataset.theme=saved; }catch(e){}
+themeBtn.addEventListener('click',()=>{ const next=isDark()?'light':'dark'; document.documentElement.dataset.theme=next; try{localStorage.setItem('sahar.theme',next);}catch(e){} paintThemeBtn(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paintThemeBtn);
 paintThemeBtn();
 
@@ -922,12 +1144,12 @@ function setStrip(mode){ // 'open' | 'collapsed'
   tasksBox.classList.toggle('collapsed', mode==='collapsed');
   taskPin.classList.toggle('on', mode==='open'); taskPin.setAttribute('aria-pressed', mode==='open');
   taskChev.setAttribute('aria-expanded', mode==='open');
-  try{ localStorage.setItem('una.strip', mode); }catch(e){}
+  try{ localStorage.setItem('sahar.strip', mode); }catch(e){}
   requestAnimationFrame(positionBacklog);
 }
 taskChev.addEventListener('click',()=>{ setStrip(tasksBox.classList.contains('collapsed')?'open':'collapsed'); taskChev.blur(); });
 taskPin.addEventListener('click',()=>{ setStrip(tasksBox.classList.contains('collapsed')?'open':'collapsed'); taskPin.blur(); });
-try{ setStrip(localStorage.getItem('una.strip')||'open'); }catch(e){ setStrip('open'); }
+try{ setStrip(localStorage.getItem('sahar.strip')||'open'); }catch(e){ setStrip('open'); }
 
 
 // ── carousel: arrows + which dots are on screen ──
@@ -950,12 +1172,73 @@ document.getElementById('taskMini').addEventListener('click', e=>{
   if(card){ card.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' }); }
 });
 
+// ── Cards / Note: the same live tasks, drawn as a handwritten note (remembered per browser) ──
+let lastAllTasks = [], lastDone = [];
+const nbEl = document.getElementById('nb'), noteCol = document.getElementById('noteCol'), pullBtn = document.getElementById('pull');
+function nbDate(){ const d=new Date(); const wd=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()], mo=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]; return `${wd} ${d.getDate()} ${mo}`; }
+function nbStatus(t){
+  const now = String(t.now||'').trim();
+  const side = (txt)=> txt ? ` <span class="side">— ${esc(txt)}</span>` : '';
+  const after = (txt)=> txt ? ` ${esc(txt)}` : '';
+  const waitNow = now.replace(/^\s*waiting\s*:\s*/i,'');
+  if(t.state==='needs-you'){
+    if(t.stage==='safe') return `<span class="st green"><span class="circ">safe to merge</span>${after(waitNow)}</span>`;
+    return `<span class="st violet"><span class="circ">your call</span>${after(now)}</span>`;
+  }
+  if(t.state==='blocked') return `<span class="st red"><span class="circ">blocked</span>${after(now)}</span>`;
+  if(t.state==='waiting') return `<span class="st">waiting${side(waitNow)}</span>`;
+  if(t.state==='moving') return `<span class="st"><span class="ul">in progress</span>${side(now)}</span>`;
+  return `<span class="st">${esc((STAGE_LABEL[t.stage]||'open').toLowerCase())}${side(now)}</span>`;
+}
+let noteHideLow = true; try{ const v = localStorage.getItem('una.noteHideLow'); if(v!==null) noteHideLow = v==='1'; }catch(e){}  // first-ever load: focus only
+nbEl.addEventListener('click',(e)=>{
+  const a = e.target.closest && e.target.closest('.nb-lowtoggle'); if(!a) return;
+  e.preventDefault(); noteHideLow = !noteHideLow;
+  try{ localStorage.setItem('una.noteHideLow', noteHideLow?'1':'0'); }catch(err){}
+  renderNote();
+});
+// a card's sub-items on the Today note: a lettered list (A., B.) under its task, each with the task's own status line
+function noteItemsHtml(items){
+  if(!Array.isArray(items) || !items.length) return '';
+  return `<ol class="nb-sub">${items.map((it,i)=>`<li class="it nsub"><span class="no">${String.fromCharCode(65+i)}.</span><span class="body"><span class="t">${esc(it.name)}</span>${nbStatus(it)}</span></li>`).join('')}</ol>`;
+}
+function renderNote(){
+  const open = (Array.isArray(lastAllTasks)?lastAllTasks:[]).filter(t=>!['done','live'].includes(t.stage)); // merged-but-still-listed (e.g. waiting on Fastly) stays on the note
+  const focus = open.filter(t=>t.focus!==false), low = open.filter(t=>t.focus===false);
+  const item = (t,i,cls)=>`<li class="it${cls?' '+cls:''}"><span class="no">${i}.</span><span class="body"><span class="t">${esc(t.title||t.name)}</span>${nbStatus(t)}${noteItemsHtml(t.items)}</span></li>`;
+  const done = (Array.isArray(lastDone)?lastDone:[]).map(n=>`<li class="it done"><span class="no">&#10003;</span><span class="body"><span class="t">${esc(n)}</span><span class="st">done</span></span></li>`).join('');
+  nbEl.innerHTML = `<div class="nb-h">Today <small>${nbDate()}</small></div><div class="nb-rule"></div><div class="nb-body">`
+    + (focus.length ? `<ol class="nb-items">${focus.map((t,i)=>item(t,i+1,'')).join('')}</ol>` : (open.length||done ? '' : `<div class="nb-empty">Nothing open.</div>`))
+    + (low.length ? `<div class="later"><div class="lbl">low — whenever${noteHideLow ? ` · ${low.length} hidden` : ''} · <a href="#" class="nb-lowtoggle" role="button" aria-expanded="${!noteHideLow}">${noteHideLow ? 'show' : 'hide'}</a></div>${noteHideLow ? '' : `<ol class="nb-items" start="${focus.length+1}">${low.map((t,i)=>item(t,focus.length+i+1,'low')).join('')}</ol>`}</div>` : '')
+    + (done ? `<div class="later"><ol class="nb-items">${done}</ol></div>` : '') + '</div>';
+  const n = open.length;
+  document.getElementById('pullTxt').textContent = noteCol.classList.contains('open') ? 'fold it back up' : `my list — ${n} thing${n===1?'':'s'}`;
+}
+function syncMast(){ const m=document.querySelector('.mast'); if(m) document.documentElement.style.setProperty('--mast-b', Math.ceil(m.getBoundingClientRect().bottom)+'px'); }
+function setPull(open){ noteCol.classList.toggle('open',open); pullBtn.setAttribute('aria-expanded',open); renderNote(); }
+pullBtn.addEventListener('click',()=>setPull(!noteCol.classList.contains('open')));
+function setView(v){
+  v = v==='note' ? 'note' : 'cards';
+  document.body.dataset.view = v;
+  document.querySelectorAll('#viewSwitch button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.view===v));
+  try{ localStorage.setItem('sahar.view', v); }catch(e){}
+  syncMast();
+  if(v==='note'){ renderNote(); nbEl.style.animation='none'; void nbEl.offsetWidth; nbEl.style.animation=''; }
+  else setPull(false);
+}
+document.querySelectorAll('#viewSwitch button').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));
+window.addEventListener('resize',syncMast);
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(syncMast);
+setInterval(()=>{ if(document.body.dataset.view==='note') renderNote(); },60000); // the date header follows midnight
+let nbStart = 'cards'; try{ nbStart = localStorage.getItem('sahar.view')==='note' ? 'note' : 'cards'; }catch(e){}
+setView(nbStart);
+
 function connect(){
   const es = new EventSource('/events');
   es.onmessage = (ev)=>{
     const m = JSON.parse(ev.data);
-    if(m.type==='hello'){ workers=m.workers||0; if(m.model) currentModel=m.model; paintModels(m.models, m.modelId); setBusy(!!m.busy); renderTasks(m.tasks); }
-    else if(m.type==='tasks'){ renderTasks(m.tasks); }
+    if(m.type==='hello'){ workers=m.workers||0; if(m.model) currentModel=m.model; paintModels(m.models, m.modelId); setBusy(!!m.busy); lastDone=m.doneToday||[]; renderTasks(m.tasks); }
+    else if(m.type==='tasks'){ lastDone=m.doneToday||[]; renderTasks(m.tasks); }
     else if(m.type==='note'){ addNote(m.text); }
     else if(m.type==='user'){ addUser(m.text, m.attachments); }
     else if(m.type==='text'){ hideBreath(); addUna(m.text, m.model); if(busy) showBreath(); }
@@ -1026,7 +1309,7 @@ async function tmRunProof(){
 }
 function tmPaintProof(r){
   const ul=document.getElementById('tmSteps'); if(!ul) return;
-  const detail=(s)=> !s.ok ? esc(s.error) : s.step==='memory' ? 'written to the una space' : s.step==='brain' ? (s.created?'created and added to the mind':'ready in the mind') : s.step==='upload' ? 'uploaded, indexed' : s.step==='consult' ? `note ${s.markerInExcerpts?'found':'NOT found'} in the mind, ${s.memories} memories` : s.step==='search' ? `fact ${s.factFound?'found':'NOT found'} in memories` : 'done';
+  const detail=(s)=> !s.ok ? esc(s.error) : s.step==='memory' ? 'written to your mind' : s.step==='brain' ? (s.created?'created and added to the mind':'ready in the mind') : s.step==='upload' ? 'uploaded, indexed' : s.step==='consult' ? `note ${s.markerInExcerpts?'found':'NOT found'} in the mind, ${s.memories} memories` : s.step==='search' ? `fact ${s.factFound?'found':'NOT found'} in memories` : 'done';
   const when = r.at ? `<li style="opacity:.7">Last proof ${esc(new Date(r.at).toLocaleString())}</li>` : '';
   ul.innerHTML = when + (r.steps||[]).map(s=>`<li><span class="${s.ok?'ok':'bad'}">${s.ok?'✓':'✗'}</span> ${esc(s.step)} — ${detail(s)}</li>`).join('');
 }
