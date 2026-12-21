@@ -32,12 +32,11 @@ test('signature ignores wording, tracks stage/state/focus', () => {
 test('diff: first run writes all; unchanged writes nothing; a change writes one', () => {
   const tasks = [T(), T({ name: 'B', title: 'Beta', focus: false })];
   const a = diffProgress(tasks, {}, G, NOW);
-  assert.equal(a.writes.length, 2);
+  assert.equal(a.writes.length, 0, 'open tasks are live state, not memories (21 Dec)');
   const b = diffProgress(tasks, a.next, G, NOW);
   assert.equal(b.writes.length, 0);
   const c = diffProgress([T({ stage: 'verify', now: 'x' }), tasks[1]], a.next, G, NOW);
-  assert.equal(c.writes.length, 1);
-  assert.match(c.writes[0].text, /proven to work/);
+  assert.equal(c.writes.length, 0, 'a stage change is not a memory');
 });
 test('diff: merged writes done once; a vanished task writes done once and drops out', () => {
   const base = diffProgress([T(), T({ name: 'B', title: 'Beta' })], {}, G, NOW).next;
@@ -92,7 +91,7 @@ test('run: writes changes once, docs throttled to 30 min, standing rules replace
   const c = fakeClient();
   const t0 = Date.UTC(2026, 9, 20, 10);
   let r = await run({ hub, stateFile, client: c, now: t0 });
-  assert.equal(r.memories, 1);
+  assert.equal(r.memories, 0);
   assert.deepEqual(r.docs.sort(), ['current-work.md', 'standing-rules.md']);
   const map = JSON.parse(fs.readFileSync(path.join(hub, 'mind', 'tm-sync.json')));
   assert.ok(map['current-work'].packId && map['standing-rules'].packId);
@@ -101,7 +100,7 @@ test('run: writes changes once, docs throttled to 30 min, standing rules replace
   assert.equal(r.memories, 0); assert.equal(r.docs.length, 0);
   fs.writeFileSync(path.join(hub, 'mind', 'main-tasks.json'), JSON.stringify([T({ stage: 'verify' })]));
   r = await run({ hub, stateFile, client: c, now: t0 + 60000 });
-  assert.equal(r.memories, 1);
+  assert.equal(r.memories, 0);
   assert.equal(r.docs.length, 0);
   assert.equal(r.nextDocAt, t0 + 30 * 60000);
   r = await run({ hub, stateFile, client: c, now: t0 + 31 * 60000 });
@@ -110,5 +109,5 @@ test('run: writes changes once, docs throttled to 30 min, standing rules replace
   fs.writeFileSync(path.join(hub, 'mind', 'standing-rules.md'), '# Standing rules\n1. Never push to main.\n2. Short replies.\n');
   r = await run({ hub, stateFile, client: c, now: t0 + 32 * 60000 });
   assert.deepEqual(r.docs, ['standing-rules.md']);
-  assert.equal(c.calls.bulk.length, 2);
+  assert.equal(c.calls.bulk.length, 0, 'no bookkeeping memories written');
 });

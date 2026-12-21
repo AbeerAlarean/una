@@ -61,7 +61,7 @@ test('boot check names what is over budget and sums the total', () => {
 test('checkpoint: fires after enough growth on a quiet moment, never mid-turn, while rotating, hidden, or with input waiting', () => {
   const base = { ctx: 250000, lastCheckpointCtx: 100000, sinceActivityMs: 60000 };
   assert.equal(checkpointDue(base), true);
-  assert.equal(checkpointDue({ ...base, ctx: 200000 }), false, 'not enough growth');
+  assert.equal(checkpointDue({ ...base, ctx: 160000 }), false, 'not enough growth');
   assert.equal(checkpointDue({ ...base, turnActive: true }), false);
   assert.equal(checkpointDue({ ...base, rotating: true }), false);
   assert.equal(checkpointDue({ ...base, hidden: true }), false);
@@ -106,11 +106,11 @@ test('action briefs get the checklist once; others are untouched', () => {
   assert.ok(once.includes(ACTION_MARK) && once.includes('1. Size rechecked after EVERY commit') && once.includes('# card'));
   assert.equal(withActionChecklist(once), once, 'appended only once');
 });
-test("worker models follow her 16 Dec rule: build/setup/lookups on Sonnet, reviews on Opus, design on Fable, the brief's own model wins", () => {
+test("worker models follow her rule: build/setup/lookups on Sonnet, reviews and experts on Opus, the brief's own model wins", () => {
   assert.equal(workerModelFor({ subagent_type: 'builder' }), 'sonnet');
   assert.equal(workerModelFor({ subagent_type: 'reader' }), 'sonnet');
   assert.equal(workerModelFor({ subagent_type: 'reviewer' }), 'opus');
-  assert.equal(workerModelFor({ subagent_type: 'expert' }), 'fable');
+  assert.equal(workerModelFor({ subagent_type: 'expert' }), 'opus'); // her rule 21 Dec: experts on Opus only
   assert.equal(workerModelFor({ subagent_type: 'builder', model: 'opus' }), 'opus');
   assert.equal(workerModelFor({ description: '[Kit] merge-safety check on #151', prompt: 'x' }), 'opus');
   assert.equal(workerModelFor({ description: '[Kit] code review PR #143', prompt: 'x' }), 'opus');

@@ -81,7 +81,10 @@ export function diffProgress(tasks, last = {}, glossary = null, now = new Date()
     const sig = done ? 'done' : signature(t);
     next[key] = { sig, ...names };
     if (prev && prev.sig === sig) continue;
-    writes.push({ key, sig, done, text: done ? doneNote(names.project, names.feature, now) : progressNote(t, glossary, now) });
+    // Only a finished task becomes a memory (21 Dec 2026): stage/state/focus changes are live state, shown on the cards
+    // and in current-work.md. Writing each one filled the mind with 1,271 bookkeeping notes that buried real decisions.
+    if (!done) continue;
+    writes.push({ key, sig, done, text: doneNote(names.project, names.feature, now) });
   }
   for (const [key, prev] of Object.entries(last)) {
     if (seen.has(key)) continue;

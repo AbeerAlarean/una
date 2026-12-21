@@ -75,7 +75,7 @@ echo run >> "$DATA_DIR/codex"
 `;
 
 // legacy = old Codex settings left behind in the hub (a card's engine field, mind/engine.json): they must change nothing.
-async function startServer(t, { legacy = false, limit = false } = {}) {
+async function startServer(t, { legacy = false, limit = false, worker = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'una-server-'));
   const write = (file, text) => {
     const target = path.join(root, file);
@@ -113,7 +113,7 @@ async function startServer(t, { legacy = false, limit = false } = {}) {
       DATA_DIR: path.join(root, 'data'),
       PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, SAHAR_CLEANUP: 'off', NIGHT_CAFFEINATE: '0',
       WORKER_LIMIT: limit ? '1' : '0',
-      FAKE_WORKER: JSON.stringify({ description: '[Example task] check GitHub PRs', subagent_type: 'builder', prompt: brief }),
+      FAKE_WORKER: JSON.stringify(worker || { description: '[Example task] check GitHub PRs', subagent_type: 'builder', prompt: brief }),
     },
   });
   const exited = once(child, 'exit');
@@ -243,4 +243,36 @@ test('cards carry their sub-items; a card without items has none', async (t) => 
   assert.match(html, /<span class="n">\$\{L\}\.<\/span><div><div class="tn">/);
   assert.match(html, /<div class="tl"><span class="tx">\$\{esc\(STAGE_LABEL\[it\.stage\]/);
   assert.doesNotMatch(html, /\.titem\b|#34312d/);
+});
+
+// 21 Dec 2026: the person's decisions enforced through the REAL server, not only as rules.
+test('a question gets an answer: a brief that changes something is refused, then runs after the go', async (t) => {
+  const worker = { description: '[Example task] create rollback branch at pre-407 main', subagent_type: 'builder', prompt: 'git branch rollback/pre-407 and push it.\nDone means: branch on GitHub.\nTime box: 5 min' };
+  const s = await startServer(t, { worker });
+  await s.post('/message', { text: 'can you tell me which branch to revert to and start the worker' });
+  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
+  await sleep(200);
+  assert.deepEqual(s.read('claude-worker'), [], 'asked a question: nothing was created');
+  await s.post('/message', { text: 'go ahead and start the worker' });
+  await s.until(() => s.read('claude-worker').length === 1);
+});
+test('a worker tag that names no card is refused, and no junk card appears', async (t) => {
+  const brief = 'Look at it.\nDone means: x.\nTime box: 5 min';
+  const s = await startServer(t, { worker: { description: '[Hosted-on label in BlinkWebinars] put UI on her stack', subagent_type: 'reader', prompt: brief } });
+  await s.post('/message', { text: 'go ahead and start the worker' });
+  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
+  await sleep(200);
+  assert.deepEqual(s.read('claude-worker'), []);
+  const tasks = await (await fetch(s.base + '/tasks')).json();
+  assert.ok(!tasks.some((c) => /Hosted-on/.test(c.name)), 'no card was made from the tag');
+});
+test('UI work by a builder without an expert design is refused; with "Design decided:" it runs', async (t) => {
+  const s = await startServer(t, { worker: { description: '[Example task] table spacing + row icons', subagent_type: 'builder', prompt: 'even spacing on the table.\nDone means: x.\nTime box: 5 min' } });
+  await s.post('/message', { text: 'go ahead and start the worker' });
+  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
+  await sleep(200);
+  assert.deepEqual(s.read('claude-worker'), []);
+  const s2 = await startServer(t, { worker: { description: '[Example task] table spacing + row icons', subagent_type: 'builder', prompt: 'Design decided: 120px columns.\nDone means: x.\nTime box: 5 min' } });
+  await s2.post('/message', { text: 'go ahead and start the worker' });
+  await s2.until(() => s2.read('claude-worker').length === 1);
 });

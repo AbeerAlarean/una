@@ -15,10 +15,10 @@ const ISAAC = `Pagebuilder egress spike: proposed fix\n\nCause: a crawler (93% o
 const labels = (r) => r.files.map((f) => f.split(' ')[0]);
 const report = (name, r) => console.log(`# ${name}: matched=[${r.names.join(' | ')}] files=[${labels(r).join(', ')}] cut=[${r.cut.join(', ')}] bytes=${r.bytes}`);
 
-test('a) checkout pop-up message → the Checkout pop-up task, optimise-js + osiris-checkout cards', () => {
+test('a) checkout pop-up message → the optimise-js + osiris-checkout cards', () => {
   const r = topicNotes('Okay for item number two check out pop up what is the solution?', HUB);
   report('a', r);
-  assert.ok(r.names.includes('Checkout pop-up') && r.names.includes("Dan's checkout pop-up"));
+  // the Checkout pop-up card itself closed (merged 15 Dec), so only its system cards are asserted now
   assert.ok(labels(r).includes('cards/optimise-js.md') && labels(r).includes('cards/osiris-checkout.md'));
   assert.ok(r.bytes <= 25 * 1024);
 });

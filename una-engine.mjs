@@ -49,7 +49,10 @@ const agoOf = (ms, now) => { const m = Math.max(0, Math.round((now - ms) / 60000
  * The open work included when Claude starts a new conversation: every running worker, every finished worker she has not checked yet, and the cards.
  * running / finished: [{ tag, task, model, started|finishedAt, status, report }]; cards: the raw main-tasks.json list.
  */
-export function openWorkBlock({ running = [], finished = [], cards = [], now = Date.now(), tz = '' } = {}) {
+export function openWorkBlock({ running = [], finished = [], died = [], cards = [], now = Date.now(), tz = '' } = {}) {
+  // died: [{ tag, task, model, diedAt }] — workers an interrupt of her turn killed (see diedOnInterrupt); listed only when there are any
+  const diedLine = (e) => `- ${e.tag ? `[${e.tag}] ` : ''}${String(e.task || '').replace(/^\[[^\]]*\]\s*/, '').trim()} — ${e.model || 'worker'} — DIED at ${clockOf(e.diedAt, tz)} (interrupted) — relaunch from its git state`;
+  const diedBlock = Array.isArray(died) && died.length ? `Workers that DIED (${died.length}):\n${died.map(diedLine).join('\n')}\n` : '';
   const w = (e, verb) => `- ${e.tag ? `[${e.tag}] ` : ''}${String(e.task || '').replace(/^\[[^\]]*\]\s*/, '').trim()} — ${e.model || 'worker'} — ${verb === 'running' ? `started ${clockOf(e.started, tz)} (${agoOf(e.started, now)})` : `finished ${clockOf(e.finishedAt, tz)} (${agoOf(e.finishedAt, now)})`} — ${e.status || verb} — report: ${e.report || '(none yet)'}`;
   const cardLine = (c) => `- ${String(c?.title || c?.name || '').trim()}${c?.title && c?.name && c.title !== c.name ? ` [${c.name}]` : ''} — ${c?.stage || 'plan'} · ${c?.state || 'waiting'}${c?.focus === false ? ' · pending' : ' · focus'}${c?.line ? ` — ${String(c.line).trim()}` : ''}`;
   const live = (Array.isArray(cards) ? cards : []).filter((c) => c && String(c.stage) !== 'merged').slice(0, 40);
@@ -58,7 +61,7 @@ Running workers (${running.length}):
 ${running.length ? running.map((e) => w(e, 'running')).join('\n') : '- none'}
 Finished workers not yet checked by you (${finished.length}):
 ${finished.length ? finished.map((e) => w(e, 'finished')).join('\n') : '- none'}
-Cards in mind/main-tasks.json (${live.length}):
+${diedBlock}Cards in mind/main-tasks.json (${live.length}):
 ${live.length ? live.map(cardLine).join('\n') : '- none'}
 </open-work>`;
 }

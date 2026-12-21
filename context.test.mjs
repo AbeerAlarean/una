@@ -59,6 +59,7 @@ test('buildContext: max 3 cards, repo note, cap, no duplicate append', () => {
   assert.equal(buildContext({ text: 'nothing', indexText: INDEX, readCard: read }), '');
 });
 test('hook: a worker brief gets the cards appended AND the model default', async () => {
+  w('mind/main-tasks.json', JSON.stringify([{ name: 'BlinkWork', title: 'BlinkWork', stage: 'build', focus: true }])); // a worker [tag] must name a card (guard.mjs)
   const hook = fenceHook(null, null, null, (ti) => hubContext(ti));
   const out = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] unpublish pages', prompt: 'Unpublish the Bacon locale slugs in blinkwork. Done means: x. Time box: 10 min' } });
   const ui = out.hookSpecificOutput.updatedInput;
@@ -71,11 +72,11 @@ test('hook: a worker brief gets the cards appended AND the model default', async
   assert.match(reader.hookSpecificOutput.updatedInput.prompt, /Storyblok card/);
   const plain = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'nothing matches here. Time box: 5 min' } });
   assert.deepEqual(plain.hookSpecificOutput.updatedInput, { description: 'x', prompt: 'nothing matches here. Time box: 5 min', model: 'sonnet' });
-  const review = await hook({ tool_name: 'Agent', tool_input: { description: '[Kit] merge-safety check on #151', prompt: 'nothing matches here. Time box: 5 min' } });
+  const review = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] merge-safety check on #151', prompt: 'nothing matches here. Time box: 5 min' } });
   assert.equal(review.hookSpecificOutput.updatedInput.model, 'opus'); // a review or check brief runs on Opus
   const opus = await hook({ tool_name: 'Agent', tool_input: { description: 'x', model: 'opus', prompt: 'nothing. Time box: 5 min' } });
   assert.deepEqual(opus, {});
-  const action = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'then push the branch and open a draft PR. Time box: 5 min' } });
+  const action = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] raise it', prompt: 'then push the branch and open a draft PR. Time box: 5 min' } });
   assert.match(action.hookSpecificOutput.updatedInput.prompt, /Before any push, PR, close or ticket action/); // the action checklist rides every such brief
   const worker = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'storyblok' }, agent_id: 'w1' });
   assert.equal(worker.hookSpecificOutput.updatedInput.prompt, 'storyblok'); // only her own briefs get notes

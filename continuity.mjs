@@ -97,7 +97,7 @@ export function bootCheck(entries) {
 }
 
 // ── write-down checkpoints and the reset she must re-read after ───────────────────────────────────────────────
-export const CHECKPOINT_EVERY = 120000; // tokens of growth between hidden write-downs
+export const CHECKPOINT_EVERY = 80000; // tokens of growth between hidden write-downs
 export const CHECKPOINT_IDLE_MS = 45 * 1000; // quiet for this long (no message, no worker event) before one runs
 
 /** Should a hidden checkpoint turn run now? Only between turns, on a quiet moment, never while rotating or with input waiting. */
@@ -185,6 +185,10 @@ export function steerNote({ how = 'sent', answering = '', doing = '', said = '' 
   if (!answering && !doing && !said) return '';
   const what = answering ? `your reply to "${tail(answering, 240)}"` : 'your reply';
   const where = [doing ? `you were ${doing}` : '', said ? `you had already said: "${tail(said, 400)}"` : ''].filter(Boolean).join('; ');
+  if (how === 'muted') {
+    // Escape while workers ran: the turn was NOT interrupted (that kills every worker); only the window stopped showing it
+    return `<interrupted>The person pressed Stop on ${what}${where ? ` (${where})` : ''} and this is their next message. Because workers were running, nothing was cut: your turn finished on its own, but nothing you said after the Stop was shown to them. Take the new message first; repeat only what they still need from what they did not see. Workers you launched are still running.</interrupted>\n`;
+  }
   const lead = how === 'stopped'
     ? `The person stopped ${what}${where ? ` (${where})` : ''} and this is their next message.`
     : `The person sent this WHILE you were composing ${what}${where ? ` (${where})` : ''}; that reply was cut there.`;
@@ -193,7 +197,7 @@ export function steerNote({ how = 'sent', answering = '', doing = '', said = '' 
 
 // ── which model a worker gets when the brief names none ──────────────────────────────────────────────────────
 /** Her rule (16 Dec 21:48): building, setup and lookups on Sonnet; design and hard calls on Fable; reviews and checks on Opus. */
-export const MODEL_FOR = { reader: 'sonnet', builder: 'sonnet', reviewer: 'opus', expert: 'fable' };
+export const MODEL_FOR = { reader: 'sonnet', builder: 'sonnet', reviewer: 'opus', expert: 'opus' }; // her rule 21 Dec: every decision and every expert on Opus
 export const REVIEW_RE = /\b(review|reviewer|safety check|merge-safety|safe to merge|verify|verification|audit|holocron|behaviour pass|behavior pass|qa pass|check (?:the|this|every|all) (?:pr|diff|code|result))\b/i;
 /** The model a worker should run on: the brief's own, else by agent kind, else by what the brief is for. */
 export function workerModelFor(toolInput) {
@@ -202,4 +206,26 @@ export function workerModelFor(toolInput) {
   if (t && MODEL_FOR[t]) return MODEL_FOR[t];
   const text = `${toolInput?.description || ''}\n${toolInput?.prompt || ''}`;
   return REVIEW_RE.test(text) ? 'opus' : 'sonnet';
+}
+
+// ── safety net: an interrupt of her turn can kill background workers (18 Dec 2026, five times in one day) ─────────
+// The server no longer interrupts while workers run, but if an interrupt ever happens anyway, each worker that was
+// running is checked: the CLI writes "[Request interrupted by user" as the last line of a worker it killed.
+export const INTERRUPTED_MARK = /\[Request interrupted by user/;
+/** The folder the CLI names after a working directory ("/Users/a/10x" → "-Users-a-10x"). */
+export const cwdSlug = (cwd) => String(cwd || '').replace(/[^a-zA-Z0-9]/g, '-');
+/**
+ * Workers that died to an interrupt. `running` = [[taskId, entry]] snapshotted just before the interrupt;
+ * `tailOf(taskId)` returns the end of that worker's output file ('' when none). Pure: the caller does the reading.
+ * Returns [{ id, task, model, started, diedAt }].
+ */
+export function diedOnInterrupt(running, tailOf, at = Date.now()) {
+  const died = [];
+  for (const [id, w] of Array.isArray(running) ? running : []) {
+    if (!id || (w && w.shown === false)) continue;
+    let end = '';
+    try { end = String(tailOf(id) || ''); } catch {}
+    if (INTERRUPTED_MARK.test(end)) died.push({ id, task: w?.task || '', model: w?.model || '', started: w?.started || 0, diedAt: at });
+  }
+  return died;
 }

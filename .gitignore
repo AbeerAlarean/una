@@ -24,3 +24,5 @@ reseed-memory.mjs
 # local backups and editor leftovers
 .backup-*/
 *.bak-*
+.hold.json
+.session.json.*

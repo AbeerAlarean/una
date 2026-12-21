@@ -1,0 +1,86 @@
+// Every guard, tested with the person's REAL messages and una's REAL slips from the hub thread (Sep–Dec 2026).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isQuestionOnly, changesSomething, uiNeedsExpert, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, parseAudit, auditNote, isEmptyStatus, IDLE_MS, NUDGE_EVERY_MS } from './guard.mjs';
+import { matchCard } from './checks.mjs';
+
+test('a question gets an answer: her real questions are recognised, her real go-messages are not', () => {
+  const questions = [
+    'Just give me the branch to revert to the latest branch 406 correct', // 21 Dec: una created a branch instead of answering
+    'is 403 PR is ready ?',
+    'Why I cannot see the card for it?',
+    'what is still running ?',
+    'Pulse PR is on Pulse repo not blinkwebinar right ?',
+    'Can you open the infra ticket that we raised today', // a request she phrased as a question: still only a look
+    'Should we raise the PR or not yet?',
+  ];
+  for (const q of questions) assert.equal(isQuestionOnly(q), true, q);
+  const goes = [
+    'Okay you can proceed the safety check and create the ticket and market to review.',
+    'go', 'yes', 'Yes, proceed to build the fix.',
+    'Limit reset , proceed',
+    'fix them yes',
+    "Okay, let's raise these two PRs for those two fixes",
+    'Yes, continue it, it\'s fine. Finish the fix inside for zero seven',
+  ];
+  for (const g of goes) assert.equal(isQuestionOnly(g), false, g);
+});
+test('only briefs that change something are held back after a question; readers and reviewers still run', () => {
+  assert.equal(changesSomething({ description: '[Fix wrong Silva numbers on production] create rollback branch at pre-#407 main', prompt: 'x' }), true);
+  assert.equal(changesSomething({ description: '[X] push #407', prompt: 'x' }), true);
+  assert.equal(changesSomething({ subagent_type: 'reader', description: '[X] which branch is pre-407', prompt: 'git log' }), false);
+  assert.equal(changesSomething({ subagent_type: 'reviewer', description: '[X] merge-safety #407', prompt: 'merge main in a temp copy' }), false);
+  assert.equal(changesSomething({ description: '[X] build the table locally', prompt: 'implement in the worktree, run tests' }), false);
+});
+test('UI briefs need an Opus expert design first; a builder with "Design decided:" may apply it', () => {
+  const small = { subagent_type: 'builder', description: '[Hosted-on label in BlinkWebinars] #407 table spacing + row icons', prompt: 'even spacing, edit/delete icons' }; // 21 Dec: Sonnet decided the UI
+  assert.equal(uiNeedsExpert(small), true);
+  assert.equal(uiNeedsExpert({ ...small, prompt: 'Design decided: columns 120px each, icons 16px right-aligned. Apply exactly.' }), false);
+  assert.equal(uiNeedsExpert({ ...small, subagent_type: 'expert' }), false);
+  assert.equal(uiNeedsExpert({ subagent_type: 'builder', description: '[X] fix the shared sales total', prompt: 'count each sales line once in the API sum' }), false);
+});
+test('a worker tag must name an existing card; a mismatch is refused instead of making a junk card', () => {
+  const cards = [{ name: 'Products and true ROAS', title: 'Products and true ROAS', stage: 'fix' }, { name: 'Page editor in every app', title: 'Funnel kit', stage: 'build' }];
+  assert.equal(tagVerdict('[Products and true ROAS] fold #407', cards, matchCard), null);
+  assert.equal(tagVerdict('[Funnel kit] review part 4a', cards, matchCard), null, 'the title counts too');
+  const bad = tagVerdict('[Hosted-on label in BlinkWebinars] put UI on her stack', cards, matchCard); // the 21 Dec junk card
+  assert.match(bad, /matches no card/);
+  assert.match(bad, /\[Products and true ROAS\]/);
+  assert.equal(tagVerdict('untagged look', cards, matchCard), null);
+});
+test('at most two focus tasks', () => {
+  const three = JSON.stringify([{ name: 'a', focus: true }, { name: 'b', focus: true }, { name: 'c', focus: true }, { name: 'd', focus: true, stage: 'merged' }]);
+  assert.match(focusVerdict(three), /3 tasks in focus/);
+  assert.equal(focusVerdict(JSON.stringify([{ name: 'a', focus: true }, { name: 'b', focus: true }, { name: 'c', focus: false }])), null);
+  assert.equal(focusVerdict('{half'), null);
+  assert.equal(textAfter('Edit', { old_string: '"focus": false', new_string: '"focus": true' }, '[{"name":"a","focus": false}]'), '[{"name":"a","focus": true}]');
+});
+test('the supervisor finds a focus task left idle (the 18 Dec Funnel kit stall) and nudges once per 20 minutes', () => {
+  const cards = [
+    { name: 'Page editor in every app', title: 'Funnel kit', focus: true, stage: 'build', state: 'moving' },
+    { name: 'Products and true ROAS', focus: true, stage: 'fix', state: 'moving' },
+    { name: 'Pulse', focus: true, stage: 'pr', state: 'waiting' },
+    { name: 'Later', focus: false, stage: 'plan', state: 'moving' },
+  ];
+  const base = { cards, matchCard, now: 10 * NUDGE_EVERY_MS, quietMs: IDLE_MS + 1 };
+  const idle = idleFocus({ ...base, runningTags: ['Products and true ROAS'] });
+  assert.deepEqual(idle.map((c) => c.name), ['Page editor in every app']);
+  assert.equal(idleFocus({ ...base, runningTags: [], busy: true }).length, 0, 'never while she is composing');
+  assert.equal(idleFocus({ ...base, runningTags: [], quietMs: 60_000 }).length, 0, 'only after she has been quiet');
+  assert.equal(idleFocus({ ...base, runningTags: [], lastNudge: { 'Page editor in every app': base.now - 60_000, 'Products and true ROAS': base.now - 60_000 } }).length, 0, 'once per 20 minutes');
+  assert.match(supervisorNote(idle), /^<supervisor>.*Funnel kit.*continue its plan from its plan file/s);
+});
+test('claims are caught for the audit: the 21 Dec "proves the numbers against production data"', () => {
+  assert.equal(hasClaim('One honest limit: sales numbers don\'t show locally. The safety check proves the numbers against production data instead.'), true);
+  assert.equal(hasClaim('#407 is safe to merge.'), true);
+  assert.equal(hasClaim('A builder is putting the table fix in now.'), false);
+  const a = parseAudit('noise {"backed": false, "unbacked": ["numbers proven on production data"], "why": "the reports show only sample data; no sales key was available."} tail');
+  assert.equal(a.backed, false);
+  assert.match(auditNote(a), /^<audit>.*numbers proven on production data.*ONE line/s);
+  assert.equal(parseAudit('garbage').backed, true, 'a broken audit never blocks');
+});
+test('status-only replies nobody asked for are dropped', () => {
+  for (const s of ['No change since the last update.', 'No change since 12:00. The next PR\'s stack is still up for you on localhost.', 'No change.']) assert.equal(isEmptyStatus(s), true, s);
+  assert.equal(isEmptyStatus('No change on the card, but #407 is now safe to merge: Sam approved and every check passed, the scan is green and nothing else changed on any surface.'), false);
+  assert.equal(isEmptyStatus('#407 is safe to merge.'), false);
+});

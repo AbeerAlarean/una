@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import * as tm from './tm.mjs';
-import { mindServer, MIND_TOOLS } from './mindtools.mjs';
+import { mindServer, MIND_TOOLS, formatConsult } from './mindtools.mjs';
 import { applySync } from './seed.mjs';
 import { readOnlyBash } from './eyes.mjs';
 import { createScheduler } from './progress.mjs';
@@ -19,7 +19,9 @@ import { cleanItems } from './items.mjs';
 import { workerStarted, workerFinished, workerUpdated, liveTasksChanged, conversationEnded, rememberEnded, runningWorkers } from './workers.mjs';
 import { parseResetTime, isAway, wakeDecision, capMath, weekWindow, createUsageMeter, dayKey, workDayKey, parseWrapHour, morningDue, wrapDecision, rotateDecision, askDue, DAY_TZ, loadHours, workState, nowLineText } from './night.mjs';
 import { timeBoxMs, hasTimeBox, NO_BOX_REASON, watchdogNotes, listeningPorts, restartNote, rotateSoonNote, morningRotateDue } from './watch.mjs';
-import { RULES_FILE, bootFile, plansBlock, bootCheck, checkpointDue, CHECKPOINT_EVERY, CHECKPOINT_PROMPT, afterCompactionPrompt, isRulesWrite, rulesWriteVerdict, isActionBrief, withActionChecklist, workerModelFor, MODEL_FOR, steerNote } from './continuity.mjs';
+import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus } from './guard.mjs';
+import { summarisePrs, truthLine, ghArgs, overlayTruth } from './truth.mjs';
+import { RULES_FILE, bootFile, plansBlock, bootCheck, checkpointDue, CHECKPOINT_EVERY, CHECKPOINT_PROMPT, afterCompactionPrompt, isRulesWrite, rulesWriteVerdict, isActionBrief, withActionChecklist, workerModelFor, MODEL_FOR, steerNote, diedOnInterrupt, cwdSlug } from './continuity.mjs';
 
 // Una — one continuous conversation about all of a builder's work.
 // She never does the work herself: every task goes to a background worker, so she is
@@ -69,7 +71,20 @@ WHAT THE SERVER SENDS YOU, AND WHAT EACH MEANS
 - <rotate-soon>: the conversation is heavy; keep working, write everything down as you go, launches stay open.
 - <checkpoint> and <after-compaction>: HIDDEN turns the person never sees. A checkpoint = write the mind down (workload, the focus plan files, decisions; a rule only if she said it with rule words) and reply "noted". After-compaction = the runtime squeezed this conversation into a summary; your mind and plans are attached again and outrank the summary; re-read them and reply "reloaded". Never mention either to the person.
 - <rotation>: the conversation is about to be replaced by a fresh one; write everything down, reply "rotated". Rotations are invisible: never mention sessions, never re-introduce yourself.
-- <interrupted>: the person sent a message while you were answering (or pressed Escape, then wrote): your reply was cut and this message carries what you were doing and had said. Take the new message first, finish only what still matters from the old one, never restart, never repeat yourself. Workers you launched kept running.
+- <supervisor>: a focus task is marked moving but nothing runs on it. Continue its plan now, or set its card to needs-you/waiting with the reason. Never leave it idle.
+- <audit>: an independent Opus check found a claim in your last message that its evidence does not back. Correct it to the person in one line at once, then get the proof before saying it again.
+- <memory>: what TrueMemory holds about the person's message, fetched before you answer. It outranks your guess.
+
+THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and launch again):
+- The person's latest message is a QUESTION: answer it; nothing that pushes, creates, closes, deploys, deletes or sends is launched until they say go. Readers and reviewers may still look.
+- A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them.
+- A worker's [tag] is the exact name or title of an existing card. No card is ever made from a tag.
+- At most two focus tasks at a time; the rest are pending, in order.
+- A card for PR work carries "repo" (owner/name) and "match" (words in its PR titles): the server then counts its merged / in-review / draft PRs from GitHub and shows its open PRs as sub-items. Never count PRs by hand.
+- "Safe", "proven", "verified", "tested", "live" are claims: say them only with the evidence in hand (a real run on real data, a check file, GitHub). Proof on real data needs real data.
+- A message the person sends while you are answering never cuts you: it waits and reaches you right after (or inside) your current reply, and your workers are untouched.
+- <interrupted>: the person pressed Stop (Escape) on your reply, then wrote; this message carries what you were doing and had said. With no worker running, your reply was cut there; with workers running, nothing was cut (a cut would kill them), only what you said after the Stop was hidden from them. Take the new message first, finish only what still matters from the old one, never restart, never repeat yourself. Workers you launched kept running: a Stop never cuts a turn while any worker runs.
+- "Workers that DIED" in <open-work>: a worker killed by an interrupt (should never happen now). Tell the person in one line and relaunch it from its branch's git state.
 
 YOUR OWN HANDS (the server enforces this): read-only looks only — git log/show/diff/status/branch, gh pr view/list/checks/diff, gh run view/list, gh api GET, ls, cat, head, tail, grep, find, curl GET, ps, lsof -i, the hub's check scripts (scripts/checks/README.md), a pipe into head/tail/wc/grep/sort/uniq/cut/jq/sed -n — and Read for screenshots. You write only inside the hub (your notes). The one exception: publishing or unpublishing a BlinkWebinars page through its MCP. Everything else goes to a worker with the Agent tool, in the background, so you are never busy. The rules file has a hard budget (28 KB): an edit that would grow it past that is refused — merge into an existing rule or drop a superseded one.
 
@@ -332,6 +347,7 @@ function withModel(input, context = '') {
   const ti = input.tool_input || {};
   const updated = { ...ti };
   if (!ti.model && !(ti.subagent_type && ti.subagent_type !== 'general-purpose')) updated.model = workerModelFor(ti);
+  if ((ti.subagent_type === 'expert' || ti.subagent_type === 'reviewer') && ti.model && ti.model !== 'opus') updated.model = 'opus'; // decisions and judging on Opus only (21 Dec)
   if (context) updated.prompt = `${ti.prompt || ''}${context}`;
   if (!context && updated.model === ti.model) return {};
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: updated } };
@@ -377,7 +393,7 @@ export function eyesVerdict(cmd) {
 }
 /** `recentUserText`: a string, or a function returning the person's recent words (newest message decides) — used only when no `gate` is given.
  *  `nightBlock`: optional, true once the night's share is used. `gate`: the push gate (createPushGate) that tracks grants per message and dispatch. */
-export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy) {
+export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, questionNow) {
   const words = () => (typeof recentUserText === 'function' ? recentUserText() : recentUserText);
   return async (input) => {
     const onMainThread = !input.agent_id;
@@ -400,6 +416,13 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy) {
         const v = rulesWriteVerdict(input.tool_name, input.tool_input, cur);
         if (!v.ok) return deny(v.reason);
       }
+      // at most two focus tracks, so none is dropped under load (21 Dec)
+      if ((input.tool_name === 'Write' || input.tool_name === 'Edit') && String(input.tool_input?.file_path || '').endsWith('/mind/main-tasks.json')) {
+        let cur = '';
+        try { cur = fs.readFileSync(TASKS_FILE, 'utf8'); } catch {}
+        const why = focusVerdict(textAfter(input.tool_name, input.tool_input, cur));
+        if (why) return deny(why);
+      }
       if ((input.tool_name === 'Agent' || input.tool_name === 'Task') && input.tool_input?.run_in_background === false) {
         return deny('workers run in the background so una stays available — call it again without run_in_background:false');
       }
@@ -408,6 +431,14 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy) {
       }
       if ((input.tool_name === 'Agent' || input.tool_name === 'Task') && !hasTimeBox(input.tool_input?.prompt)) {
         return deny(NO_BOX_REASON);
+      }
+      if (input.tool_name === 'Agent' || input.tool_name === 'Task') {
+        // the person's decisions, enforced (21 Dec): a question gets an answer, UI is designed by an Opus expert first,
+        // and a worker's [tag] names a real card
+        if (questionNow?.() && changesSomething(input.tool_input)) return deny(QUESTION_REASON);
+        if (uiNeedsExpert(input.tool_input)) return deny(UI_REASON);
+        const tagWhy = tagVerdict(input.tool_input?.description, readTasksRaw(), matchCard);
+        if (tagWhy) return deny(tagWhy);
       }
       // `heavy` is no longer a reason to refuse: a rotation must never block her work (15 Dec 2026). Kept in the signature for callers.
       if (input.tool_name === 'Agent' || input.tool_name === 'Task') {
@@ -628,7 +659,8 @@ function mainTasks(keepMerged = false) {
     }
   }
   const unchecked = new Set(uncheckedNow().map((t) => slugOf(t.name)));
-  return tasks.slice(0, 40).filter((t) => keepMerged || String(t?.stage) !== 'merged').map((t) => {
+  return tasks.slice(0, 40).filter((t) => keepMerged || String(t?.stage) !== 'merged').map((raw) => {
+    const t = overlayTruth(raw, live.truth[String(raw?.name || '')]); // GitHub's counts in front of her line (truth.mjs)
     const name = String(t?.name || '').slice(0, 60);
     return overlayVerify({
       name,
@@ -641,7 +673,7 @@ function mainTasks(keepMerged = false) {
       focus: t?.focus === true,
       subtasks: cleanSubtasks(t?.subtasks),
       items: cleanItems(t?.items),
-      running: runningOn.get(t) || 0,
+      running: runningOn.get(raw) || 0,
     }, unchecked.has(slugOf(name)));
   });
 }
@@ -772,11 +804,19 @@ const live = {
   lastCtx: 0,
   windowSize: 200000,
   rotating: false,
+  answeringQuestion: false, // the current turn answers the person's question: nothing may be changed in reply to it (guard.mjs)
+  turnFromUser: false,      // the current turn answers the person (not a worker report or a clock note)
+  auditing: false,          // one claim audit at a time
+  lastNudge: {},            // supervisor: card name → last nudge time
+  truth: {},                // card name → GitHub summary of its PRs (truth.mjs), refreshed every 5 min
   hiddenTurn: '',      // 'checkpoint' | 'reload' while a hidden write-down / re-read turn runs: its reply never reaches the thread
   lastCheckpointCtx: 0, // context size at the last write-down (checkpoint, reload or rotation)
   reloadAfterCompaction: false, // the runtime compacted the conversation: hand her the mind and plans again after this turn
   pendingInput: () => 0, // messages queued for the conversation but not yet read by it
-  ourInterrupt: false, // we interrupted the current turn (Escape or a message sent while she was answering): its failed result is not an error
+  ourInterrupt: false, // we interrupted the current turn (Escape with no worker running): its failed result is not an error
+  muted: false,        // Escape while workers ran: the turn goes on (an interrupt would kill every worker) but nothing more of it reaches the window
+  lastInterruptAt: 0,  // when the server last sent an SDK interrupt (the safety net looks for dead workers around it)
+  died: [],            // workers an interrupt killed anyway (safety net): [{ id, task, model, started, diedAt, reported }]
   steer: null,         // { how, answering, doing, said } carried onto the person's next message after an interrupt
   turnAnswering: '',   // the person's message the current turn answers
   turnSaid: [],        // what she has said so far in the current turn
@@ -860,11 +900,15 @@ function startConversation({ resume } = {}) {
       // (propose-and-stop vs never-stall) and both were being read at once (17 Dec 2026).
       settingSources: ['project'],
       agents: AGENTS,
+      // Without this declaration the CLI fails closed: an interrupt of her turn kills EVERY background worker
+      // (sdk.d.ts Options.perTaskStopAffordance). Declared, an interrupt only aborts the turn. The server still never
+      // interrupts while a worker runs (see /stop); this is the second lock.
+      perTaskStopAffordance: true,
       permissionMode: 'default',
       canUseTool: async (_name, toolInput) => ({ behavior: 'allow', updatedInput: toolInput }),
       mcpServers: { mind: mindServer },
       hooks: {
-        PreToolUse: [{ hooks: [fenceHook(recentUserText, nightCapReached, pushGate, (ti) => hubContext(ti), () => live.rotateSoon)] }],
+        PreToolUse: [{ hooks: [fenceHook(recentUserText, nightCapReached, pushGate, (ti) => hubContext(ti), () => live.rotateSoon, () => live.answeringQuestion)] }],
         PostToolUse: [{ matcher: 'Bash', hooks: [postPushHook(pushGate)] }],
       },
     },
@@ -923,17 +967,19 @@ async function consume(q, gen = live.gen) {
       live.endedWorkers.delete(m.task_id);
       pushGate.bindTask(m.tool_use_id, m.task_id);
       live.lastActivityAt = Date.now();
-      if (entry.shown) ensureCard(entry.task);
+      // a worker whose [tag] names no card is refused at launch (guard.mjs); no card is ever made from a tag (21 Dec)
       workersChanged();
     } else if (m.type === 'system' && m.subtype === 'task_updated') {
       // a task that was killed or ended drops off the count at once, even if no notification follows
       const { changed, removed } = workerUpdated(live.workers, m);
       if (removed) rememberEnded(live.endedWorkers, m.task_id, removed);
+      if (removed && removed.status !== 'completed') scanDiedWorkers([[m.task_id, removed]]); // safety net: killed by an interrupt?
       if (changed) workersChanged();
     } else if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
       // the CLI's own list of live background tasks: the source of truth for what is still running
       const { changed, removed } = liveTasksChanged(live.workers, m.tasks, gen);
       for (const [id, entry] of removed) rememberEnded(live.endedWorkers, id, entry);
+      if (removed.length) scanDiedWorkers(removed); // safety net: a worker that vanished may have died to an interrupt
       if (changed) workersChanged();
     } else if (m.type === 'system' && m.subtype === 'compact_boundary') {
       // the runtime squeezed the conversation into a summary: after this turn she gets the mind and plans again, verbatim
@@ -942,6 +988,7 @@ async function consume(q, gen = live.gen) {
       live.reloadAfterCompaction = true;
     } else if (m.type === 'system' && m.subtype === 'task_notification') {
       const meta = workerFinished(live.workers, m) || live.endedWorkers.get(m.task_id);
+      if (meta && m.status !== 'completed') scanDiedWorkers([[m.task_id, meta]]); // safety net: killed by an interrupt?
       live.endedWorkers.delete(m.task_id);
       pushGate.finish(m.task_id);
       live.lastActivityAt = Date.now();
@@ -953,18 +1000,20 @@ async function consume(q, gen = live.gen) {
       }
     } else if (m.type === 'assistant') {
       if (m.parent_tool_use_id) continue; // a worker's own messages — not una speaking
-      if (!live.turnActive) setBusy(true);
+      if (!live.turnActive && !live.muted) setBusy(true); // a muted turn (Stop while workers ran) shows as idle
       const u = m.message?.usage;
       if (u) live.lastCtx = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
       for (const block of m.message.content) {
         if (block.type === 'text' && block.text.trim()) {
           if (live.rotating || live.hiddenTurn) continue; // a write-down or re-read turn: nothing of it reaches the thread
           if (night.nightActive) { nightHeard(block.text); continue; }
+          if (live.muted) continue; // the person pressed Stop while workers ran: the rest of this reply is not shown
+          if (!live.turnFromUser && isEmptyStatus(block.text)) { console.log('[quiet] dropped a status-only reply'); continue; }
           live.turnSaid.push(block.text);
           say(block.text);
         } else if (block.type === 'tool_use') {
           live.lastActivity = activityLine(block);
-          broadcast({ type: 'status', text: live.lastActivity });
+          if (!live.muted) broadcast({ type: 'status', text: live.lastActivity });
           if (block.name === 'Task' || block.name === 'Agent') {
             const t = block.input?.subagent_type || 'general-purpose';
             const alias = defaultWorkerModel(block.input);
@@ -988,9 +1037,12 @@ async function consume(q, gen = live.gen) {
       // Loud, never quiet: a turn that failed (usage limit, API error) is shown in the thread.
       const ours = live.ourInterrupt;
       live.ourInterrupt = false;
+      live.muted = false; // a muted turn ends here; the next one is shown again
+      const saidThisTurn = live.turnSaid.join('\n');
       live.turnSaid = [];
+      if (!ours && !m.is_error && (!m.subtype || m.subtype === 'success') && hasClaim(saidThisTurn)) auditClaim(saidThisTurn);
       if (ours && (m.is_error || (m.subtype && m.subtype !== 'success'))) {
-        // Escape, or a message sent while she was answering: the cut reply is not a failure, the next message carries the context
+        // Escape with no worker running: the cut reply is not a failure, the next message carries the context
         console.log('[steer] turn interrupted on purpose');
         live.nightTurn = false;
         setBusy(false);
@@ -1128,6 +1180,12 @@ function deliver(text, attachments = [], opts = {}) {
     pushGate.clearLive();
   }
   if (opts.user) live.turnAnswering = text;
+  if (opts.user) {
+    live.answeringQuestion = isQuestionOnly(text);
+    const holding = /^\s*(?:no,?\s+)?(?:stop|hold|wait)\b|\bstop (?:everything|anything|all)\b|\bjust stop\b/i.test(text);
+    setHold(holding);
+  } else if (opts.night || opts.wrap || opts.supervisor) live.answeringQuestion = false;
+  live.turnFromUser = !!opts.user;
   const cards = mainTasks().map((t) => `${t.title || t.name} (${t.stage})`).join(' · ') || 'none';
   let prefix = nowLine() + `\n<cards>Cards now: ${cards}. If this message starts, agrees or names a task with no card, add its card now; if it closes, merges, drops or parks one, remove that card now.</cards>\n`;
   // Context on request: the notes of the project/feature/task this person message is about (never for night, wrap or worker notes).
@@ -1156,6 +1214,10 @@ function deliver(text, attachments = [], opts = {}) {
     saveNight();
   }
   if (opts.user && live.steer) { prefix += steerNote(live.steer); live.steer = null; }
+  if (opts.memory) prefix += `<memory>What your mind (TrueMemory) holds about this message, read before you answer or act; it outranks your guess:\n${opts.memory}\n</memory>\n`;
+  if (opts.user) live.muted = false; // their next message may be folded into the muted turn: her answer to it must show
+  // safety net: workers an interrupt killed are reported in the very next <open-work>, whatever the message is
+  if (live.died.some((d) => !d.reported)) prefix += `${openWorkNow()}\n`;
   prefix += cleanupNoteForPrefix();
   if (loadNotes.length) prefix += loadNotes.splice(0).join('\n') + '\n';
   prefix += blockedNote();
@@ -1214,7 +1276,10 @@ function openWorkNow() {
     finished.push({ tag: tag || '', task: e.task, model: e.model, finishedAt: e.t, status: e.status || 'finished', report: e.outputFile || '' });
     if (finished.length >= 15) break;
   }
-  return openWorkBlock({ running, finished: finished.reverse(), cards: tasks, now: Date.now(), tz });
+  live.died = live.died.filter((d) => Date.now() - d.diedAt < 24 * 3600e3);
+  const died = live.died.map((d) => ({ tag: taskOfWorker(d.task) || '', task: d.task, model: d.model, diedAt: d.diedAt }));
+  for (const d of live.died) d.reported = true;
+  return openWorkBlock({ running, finished: finished.reverse(), died, cards: tasks, now: Date.now(), tz });
 }
 function claudeTurnFailed(why) {
   console.log(`[turn] failed: ${why}`);
@@ -1451,6 +1516,9 @@ function startNight() {
   nextHeartbeatAt = Date.now() + NIGHT_HEARTBEAT_MIN * 60000;
   setInterval(() => nightTick('heartbeat'), NIGHT_HEARTBEAT_MIN * 60000);
   setInterval(() => { try { if (!maybeRotate()) maybeCheckpoint(); } catch (err) { console.log(`[rotate] check failed: ${err?.message}`); } }, 30000);
+  setInterval(() => { try { superviseTick(); } catch (err) { console.log(`[supervisor] failed: ${err?.message}`); } }, 60000);
+  setTimeout(refreshTruth, 15000);
+  setInterval(() => { try { refreshTruth(); } catch (err) { console.log(`[truth] failed: ${err?.message}`); } }, 5 * 60000);
   // the watchdog: a worker past its time box is reported to her once, at once
   setInterval(() => {
     try { for (const n of watchdogNotes(live.workers)) { console.log(`[watchdog] ${n.id} past its box`); deliver(`${nowLine()}\n${n.text}`, [], { system: true }); } }
@@ -1462,13 +1530,134 @@ function startNight() {
   }
 }
 
-/** Interrupt the running turn on the person's behalf and remember what she was doing, so the next message can say so. */
-async function interruptTurn(how) {
-  live.steer = { how, answering: live.turnAnswering, doing: live.lastActivity, said: live.turnSaid.join('\n') };
+/**
+ * The person pressed Stop (Escape). An SDK interrupt of her turn kills every background worker in the session unless
+ * the CLI spares them (perTaskStopAffordance), so while ANY task runs the turn is never interrupted: the window just
+ * stops showing it (muted) and it ends on its own. With nothing running it is interrupted as before. Either way she is
+ * told on the person's next message what she was doing and had said. A message sent while she answers never comes
+ * here: it is queued into her input and answered right after.
+ */
+async function stopTurn() {
+  const steer = { answering: live.turnAnswering, doing: live.lastActivity, said: live.turnSaid.join('\n') };
+  if (live.workers.size > 0) {
+    live.steer = { how: 'muted', ...steer };
+    live.muted = true;
+    console.log(`[steer] stopped: ${live.workers.size} task(s) running, so no interrupt — her reply is hidden until the turn ends (${live.lastActivity || 'no activity line'})`);
+    return 'muted';
+  }
+  live.steer = { how: 'stopped', ...steer };
   live.ourInterrupt = true;
-  console.log(`[steer] ${how}: interrupting her reply (${live.lastActivity || 'no activity line'})`);
+  console.log(`[steer] stopped: interrupting her reply (${live.lastActivity || 'no activity line'})`);
+  const before = [...live.workers.entries()]; // empty today; kept so a future caller can't skip the safety net
+  live.lastInterruptAt = Date.now();
   try { await live.q.interrupt(); } catch (err) { console.log(`[steer] interrupt failed: ${err?.message}`); live.ourInterrupt = false; }
+  scanDiedWorkers(before);
+  return 'interrupted';
 }
+
+/** The end of a worker's output file, wherever the CLI keeps it: <tmp>/claude-<uid>/<cwd slug>/<session>/tasks/<id>.output. */
+function workerOutputTail(taskId, bytes = 4096) {
+  const root = path.join(process.env.UNA_TASKS_TMP || '/tmp', `claude-${process.getuid?.() ?? ''}`, cwdSlug(HUB_DIR));
+  let sessions = [];
+  try { sessions = fs.readdirSync(root); } catch { return ''; }
+  const sid = loadState().sessionId;
+  if (sid) sessions = [sid, ...sessions.filter((s) => s !== sid)];
+  for (const s of sessions) {
+    const f = path.join(root, s, 'tasks', `${taskId}.output`);
+    try {
+      const size = fs.statSync(f).size;
+      const fd = fs.openSync(f, 'r');
+      try {
+        const len = Math.min(bytes, size);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        return buf.toString('utf8');
+      } finally { fs.closeSync(fd); }
+    } catch {}
+  }
+  return '';
+}
+
+/** Safety net after any interrupt: workers that were running and now end with the CLI's interrupted marker are DIED. */
+function scanDiedWorkers(before, delays = [0, 3000]) {
+  // only around an interrupt we sent (2 min): a worker she stopped herself on purpose carries the same marker
+  if (!live.lastInterruptAt || Date.now() - live.lastInterruptAt > 120000) return;
+  const running = before.filter(([, w]) => w && w.shown !== false);
+  if (!running.length) return;
+  const check = () => {
+    const known = new Set(live.died.map((d) => d.id));
+    const died = diedOnInterrupt(running.filter(([id]) => !known.has(id)), (id) => workerOutputTail(id));
+    for (const d of died) { console.log(`[steer] worker DIED on interrupt: ${d.task}`); live.died.push({ ...d, reported: false }); }
+  };
+  for (const ms of delays) setTimeout(check, ms);
+}
+// ── hold: "stop" / "hold" / "wait" from the person parks the supervisor until their next message (persisted) ──
+const HOLD_FILE = path.join(DATA_DIR, '.hold.json');
+function isHeld() { try { return !!JSON.parse(fs.readFileSync(HOLD_FILE, 'utf8')).hold; } catch { return false; } }
+function setHold(on) { try { fs.writeFileSync(HOLD_FILE, JSON.stringify({ hold: !!on, at: Date.now() })); } catch {} }
+
+/** TrueMemory facts about the person's message, within 3 s; '' when not connected, slow or empty. */
+async function memoryFor(text) {
+  try {
+    const c = await Promise.race([tm.consult(text), new Promise((r) => setTimeout(() => r(null), 3000))]);
+    if (!c) return '';
+    const out = formatConsult(c, { maxFacts: 8, maxExcerpts: 2, maxChars: 500 });
+    return /^Nothing in the mind/.test(out) ? '' : out.slice(0, 2500);
+  } catch { return ''; }
+}
+
+/** The truth engine: every card with repo + match gets its PR counts and open PRs from GitHub. */
+function refreshTruth() {
+  for (const c of readTasksRaw()) {
+    const args = ghArgs(c);
+    if (!args || ['merged', 'done'].includes(String(c.stage))) continue;
+    execFile('gh', args, { timeout: 30000 }, (err, out) => {
+      if (err) { console.log(`[truth] ${c.name}: ${String(err.message).split('\n')[0]}`); return; }
+      try { live.truth[c.name] = summarisePrs(JSON.parse(out)); pushTasks(true); } catch {}
+    });
+  }
+}
+
+/** The supervisor: every minute, a focus task marked moving with no worker on it gets one hidden nudge (once per 20 min). */
+function superviseTick(now = Date.now()) {
+  if (!live.push || isHeld() || night.limitedUntil > now || nightCapReached()) return;
+  const runningTags = [...live.workers.values()].filter((w) => w.shown).map((w) => taskOfWorker(w.task)).filter(Boolean);
+  const busy = live.turnActive || !!live.hiddenTurn || live.rotating || live.pendingInput() > 0;
+  const cards = idleFocus({ cards: readTasksRaw(), runningTags, matchCard, now, lastNudge: live.lastNudge, quietMs: now - live.lastActivityAt, busy });
+  if (!cards.length) return;
+  for (const c of cards) live.lastNudge[c.name || c.title] = now;
+  console.log(`[supervisor] idle focus: ${cards.map((c) => c.title || c.name).join(', ')} — nudging her`);
+  deliver(`${nowLine()}\n${supervisorNote(cards)}`, [], { system: true, supervisor: true });
+}
+
+/** An independent one-shot Opus check of a claim she just made, against the evidence she had (recent reports and check files). */
+async function auditClaim(claim) {
+  if (live.auditing) return;
+  live.auditing = true;
+  try {
+    const since = Date.now() - 2 * 3600e3;
+    const tailOf = (f, n) => { try { const b = fs.readFileSync(f, 'utf8'); return b.slice(-n); } catch { return ''; } };
+    const reports = loadThread().filter((e) => e.kind === 'worker' && e.phase === 'done' && e.t > since && e.outputFile).slice(-4)
+      .map((e) => `## worker report: ${e.task}\n${tailOf(e.outputFile, 3000)}`);
+    let checks = [];
+    try {
+      checks = fs.readdirSync(CHECKS_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(CHECKS_DIR, f))
+        .filter((f) => fs.statSync(f).mtimeMs > since).slice(-3).map((f) => `## check file ${path.basename(f)}\n${tailOf(f, 3000)}`);
+    } catch {}
+    const state = ['mind/workload.md'].map((rel) => `## ${rel}\n${tailOf(path.join(HUB_DIR, rel), 4000)}`);
+    const evidence = [...reports, ...checks, ...state].join('\n\n') || '(no worker report or check file in the last two hours)';
+    let out = '';
+    for await (const m of query({ prompt: auditPrompt({ claim, evidence }), options: { model: 'claude-opus-5-5', maxTurns: 1, allowedTools: [], settingSources: [], cwd: HUB_DIR } })) {
+      if (m.type === 'assistant') for (const b of m.message?.content || []) if (b.type === 'text') out += b.text;
+      if (m.type === 'result' && typeof m.result === 'string') out = out || m.result;
+    }
+    const a = parseAudit(out);
+    console.log(`[audit] ${a.backed ? 'backed' : `UNBACKED: ${a.unbacked.join('; ')}`}`);
+    if (!a.backed) deliver(`${nowLine()}\n${auditNote(a)}`, [], { system: true });
+  } catch (err) { console.log(`[audit] skipped: ${err?.message}`); }
+  live.auditing = false;
+}
+
 async function readBody(req) {
   const chunks = [];
   for await (const c of req) chunks.push(c);
@@ -1524,10 +1713,11 @@ const server = http.createServer(async (req, res) => {
       touchUser();
     }
     await prepareOpening();
-    // A message typed while she is answering does not wait for the whole reply: the reply is cut and the new message is
-    // folded in with a note saying what she was doing (a hidden write-down or a rotation is never cut).
-    if (!hidden && live.q && live.turnActive && !live.hiddenTurn && !live.rotating) await interruptTurn('sent');
-    deliver(text, attachments, { user: !hidden });
+    let memory = '';
+    if (!hidden && text.length >= 25) memory = await memoryFor(text);
+    // A message typed while she is answering NEVER interrupts her turn (an SDK interrupt killed every running worker,
+    // five times on 18 Dec 2026): it is queued into her input and answered right after (or inside) the current reply.
+    deliver(text, attachments, { user: !hidden, memory });
     res.writeHead(202, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (req.method === 'POST' && req.url === '/model') {
@@ -1545,7 +1735,7 @@ const server = http.createServer(async (req, res) => {
   } else if (req.method === 'POST' && req.url === '/stop') {
     // Stops what she is saying or doing right now; background workers keep going. Her next message carries where she was.
     if (live.q && live.turnActive) {
-      await interruptTurn('stopped');
+      await stopTurn();
       setBusy(false);
       const item = appendThread({ kind: 'note', text: 'stopped' });
       broadcast({ type: 'note', ...item });
