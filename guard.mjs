@@ -108,9 +108,10 @@ export function auditPrompt({ claim, evidence }) {
 CLAIM (what the assistant just told the user):
 """${String(claim).slice(0, 4000)}"""
 
-EVIDENCE (the reports and check files the claim must rest on):
-"""${String(evidence).slice(0, 12000)}"""
+EVIDENCE (what her own checks returned this turn, the workers running right now, recent reports and check files):
+"""${String(evidence).slice(0, 16000)}"""
 
+Two kinds of claim matter. (1) Something is safe, proven, verified, tested, passing or live: her own checks this turn (GitHub, a page she loaded, a command she ran) count as evidence. (2) Something is running, keeps going, is being done, or she will do it now: it must appear in the RUNNING WORKERS list or have been launched this turn; a thing said to be running that nothing is running is UNBACKED, and that is the most important miss to catch.
 Audit only NEW claims the assistant makes as current fact about work it did or checked: something is safe, proven, verified, tested, passing or live. Recounting what the user did or decided, restating a plan, a hold or a known problem, and saying something is NOT yet proven are not claims; ignore them. Is every new claim backed by the evidence? A claim of proof on real or production data needs evidence that real data was actually used. A claim the evidence contradicts or does not show is UNBACKED.
 Answer with JSON only: {"backed": true|false, "unbacked": ["short claim", ...], "why": "one plain sentence"}`;
 }
@@ -133,3 +134,30 @@ export function isEmptyStatus(text) {
   const m = t.match(/^no change(?: since [^.\n]{0,40})?\.?(?:\s+(.{0,180}))?$/is);
   return !!m && (!m[1] || /\bstill\b/i.test(m[1])) && t.length < 240;
 }
+
+// ── 8. approved work never waits on a question (22 Dec) ─────────────────────────────────────────────────────────
+/** The brief's [tag] names a focus card that carries a plan: work the person already approved, so a later question never holds it. */
+export function underApprovedPlan(description, cards, matchCard) {
+  const m = String(description || '').match(/^\s*\[([^\]]{2,60})\]/);
+  if (!m) return false;
+  const c = matchCard(cards, m[1].trim());
+  return !!(c && c.focus === true && c.plan && !['needs-you', 'blocked'].includes(String(c.state)));
+}
+
+// ── 9. a worker waits for its own helpers (22 Dec: a lead ended while its 8 reviews ran; their results reached no one) ──
+export const HELPERS_REASON = 'a worker waits for its own helpers: launch them with run_in_background:false (several in one message still run side by side). A helper left in the background reports to a lead that may have ended, and its result is lost';
+
+// ── 10. nothing she hears is lost, and every topic stays visible ────────────────────────────────────────────────
+export function missedNote(tasks) {
+  return `<missed>These workers finished while you were writing your notes down, so the person has not heard about them: ${tasks.map((t) => `"${t}"`).join('; ')}. Read each one's result, tell the person what is new in one line each, and launch the next step of its plan.</missed>`;
+}
+export function orphanNote(task, outputFile) {
+  return `<orphan>A helper finished after the worker that launched it had already ended, so nobody has its result: "${task}"${outputFile ? ` (its full result: ${outputFile})` : ''}. Read it now and continue that work: relaunch the lead or the next step of the plan. Tell the person in one line only if something changed for them.</orphan>`;
+}
+export function meanwhileNote(tasks) {
+  return `<meanwhile>Since the person's last message, these workers finished: ${tasks.map((t) => `"${t}"`).join('; ')}. After answering their message, add ONE short "Meanwhile" line covering what moved (merged, raised, blocked, needs them). Leave out anything you already told them, and skip the line if nothing is left.</meanwhile>`;
+}
+
+// ── 11. "it's running" must be true ─────────────────────────────────────────────────────────────────────────────
+export const RUNNING_RE = /\b(keeps? going|keep running|running now|is running|are running|is being \w+|are being \w+|going up now|is going up|I've (?:re)?started|I've just (?:re)?started|I'll (?:push|raise|start|check|send|run|fix|merge|mark)|overnight until)\b/i;
+export function needsAudit(text) { return hasClaim(text) || RUNNING_RE.test(String(text ?? '')); }

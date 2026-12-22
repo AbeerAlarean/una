@@ -75,14 +75,14 @@ echo run >> "$DATA_DIR/codex"
 `;
 
 // legacy = old Codex settings left behind in the hub (a card's engine field, mind/engine.json): they must change nothing.
-async function startServer(t, { legacy = false, limit = false, worker = null } = {}) {
+async function startServer(t, { legacy = false, limit = false, worker = null, approved = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'una-server-'));
   const write = (file, text) => {
     const target = path.join(root, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, text);
   };
-  const tasks = [{ name: 'Example task', stage: 'build', ...(legacy ? { engine: 'codex' } : {}) },
+  const tasks = [{ name: 'Example task', stage: 'build', ...(legacy ? { engine: 'codex' } : {}), ...(approved ? { focus: true, plan: 'mind/plans/example.md', state: 'moving' } : {}) },
     { name: 'Two items', stage: 'build', items: [{ name: 'CMS-38 Big videos', stage: 'build', state: 'moving', now: 'Moving big videos' }, { name: 'CMS-41 Thumbnails', stage: 'ready', state: 'needs-you', now: 'Waiting for your test' }] }];
   write('hub/mind/main-tasks.json', JSON.stringify(tasks));
   if (legacy) write('hub/mind/engine.json', '{"una":"codex","default":"codex"}');
@@ -275,4 +275,11 @@ test('UI work by a builder without an expert design is refused; with "Design dec
   const s2 = await startServer(t, { worker: { description: '[Example task] table spacing + row icons', subagent_type: 'builder', prompt: 'Design decided: 120px columns.\nDone means: x.\nTime box: 5 min' } });
   await s2.post('/message', { text: 'go ahead and start the worker' });
   await s2.until(() => s2.read('claude-worker').length === 1);
+});
+
+// 22 Dec: approved work keeps going after a question; a worker's helpers must run in the foreground.
+test('a question does not hold work under an approved plan', async (t) => {
+  const s = await startServer(t, { approved: true, worker: { description: '[Example task] push the branch and open the PR', subagent_type: 'builder', prompt: 'push and open a draft PR.\nDone means: PR up.\nTime box: 5 min' } });
+  await s.post('/message', { text: 'where are we? can you start the worker' });
+  await s.until(() => s.read('claude-worker').length === 1);
 });

@@ -19,7 +19,7 @@ import { cleanItems } from './items.mjs';
 import { workerStarted, workerFinished, workerUpdated, liveTasksChanged, conversationEnded, rememberEnded, runningWorkers } from './workers.mjs';
 import { parseResetTime, isAway, wakeDecision, capMath, weekWindow, createUsageMeter, dayKey, workDayKey, parseWrapHour, morningDue, wrapDecision, rotateDecision, askDue, DAY_TZ, loadHours, workState, nowLineText } from './night.mjs';
 import { timeBoxMs, hasTimeBox, NO_BOX_REASON, watchdogNotes, listeningPorts, restartNote, rotateSoonNote, morningRotateDue } from './watch.mjs';
-import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus } from './guard.mjs';
+import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus, underApprovedPlan, HELPERS_REASON, missedNote, orphanNote, meanwhileNote, needsAudit } from './guard.mjs';
 import { summarisePrs, truthLine, ghArgs, overlayTruth } from './truth.mjs';
 import { RULES_FILE, bootFile, plansBlock, bootCheck, checkpointDue, CHECKPOINT_EVERY, CHECKPOINT_PROMPT, afterCompactionPrompt, isRulesWrite, rulesWriteVerdict, isActionBrief, withActionChecklist, workerModelFor, MODEL_FOR, steerNote, diedOnInterrupt, cwdSlug } from './continuity.mjs';
 
@@ -74,9 +74,14 @@ WHAT THE SERVER SENDS YOU, AND WHAT EACH MEANS
 - <supervisor>: a focus task is marked moving but nothing runs on it. Continue its plan now, or set its card to needs-you/waiting with the reason. Never leave it idle.
 - <audit>: an independent Opus check found a claim in your last message that its evidence does not back. Correct it to the person in one line at once, then get the proof before saying it again.
 - <memory>: what TrueMemory holds about the person's message, fetched before you answer. It outranks your guess.
+- <missed>: workers that finished while you were writing your notes down. Tell the person what is new and continue their plans.
+- <orphan>: a helper's result whose lead had already ended. Read it and continue that work.
+- <meanwhile>: what finished since the person's last message. After answering them, one short "Meanwhile" line on what moved, skipping what you already told them.
 
 THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and launch again):
-- The person's latest message is a QUESTION: answer it; nothing that pushes, creates, closes, deploys, deletes or sends is launched until they say go. Readers and reviewers may still look.
+- The person's latest message is a QUESTION: answer it; NEW work that pushes, creates, closes, deploys, deletes or sends waits for their go. Work under an approved plan (a focus card with a plan, tagged with its name) keeps going: a question never pauses it, and never ask again for a go the plan already has.
+- A worker launches its helpers in the foreground (run_in_background:false; several in one message still run side by side), so no result is left with a lead that ended.
+- "It's running", "keeps going", "is being fixed", "I'll push it" are checked against what is actually running: say them only when a worker is on it.
 - A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them.
 - A worker's [tag] is the exact name or title of an existing card. No card is ever made from a tag.
 - At most two focus tasks at a time; the rest are pending, in order.
@@ -435,7 +440,7 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, q
       if (input.tool_name === 'Agent' || input.tool_name === 'Task') {
         // the person's decisions, enforced (21 Dec): a question gets an answer, UI is designed by an Opus expert first,
         // and a worker's [tag] names a real card
-        if (questionNow?.() && changesSomething(input.tool_input)) return deny(QUESTION_REASON);
+        if (questionNow?.() && changesSomething(input.tool_input) && !underApprovedPlan(input.tool_input?.description, readTasksRaw(), matchCard)) return deny(QUESTION_REASON);
         if (uiNeedsExpert(input.tool_input)) return deny(UI_REASON);
         const tagWhy = tagVerdict(input.tool_input?.description, readTasksRaw(), matchCard);
         if (tagWhy) return deny(tagWhy);
@@ -453,6 +458,7 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, q
     const desc = gate?.descOf(input.agent_id) || '';
     const worker = { worker: true, desc };
     if (MIND_TOOLS.includes(input.tool_name)) return deny('the mind belongs to una herself — a worker reports back and she writes it down', worker);
+    if ((input.tool_name === 'Agent' || input.tool_name === 'Task') && input.tool_input?.run_in_background !== false) return deny(HELPERS_REASON, worker);
     if (input.tool_name !== 'Bash') return withModel(input);
     const cmd = String(input.tool_input?.command || '');
     const blocked = blockedBy(cmd);
@@ -809,6 +815,11 @@ const live = {
   auditing: false,          // one claim audit at a time
   lastNudge: {},            // supervisor: card name → last nudge time
   truth: {},                // card name → GitHub summary of its PRs (truth.mjs), refreshed every 5 min
+  heldDuringHidden: [],     // messages that arrive during a hidden write-down: delivered right after it, never answered inside it
+  missedDuringHidden: [],   // workers that finished during a hidden write-down: she is told right after it
+  meanwhile: [],            // workers that finished while she talked with the person: one "Meanwhile" line on her next answer
+  turnEvidence: [],         // what her own checks returned this turn (for the claim audit)
+  turnFromUserFlag: false,
   hiddenTurn: '',      // 'checkpoint' | 'reload' while a hidden write-down / re-read turn runs: its reply never reaches the thread
   lastCheckpointCtx: 0, // context size at the last write-down (checkpoint, reload or rotation)
   reloadAfterCompaction: false, // the runtime compacted the conversation: hand her the mind and plans again after this turn
@@ -964,6 +975,8 @@ async function consume(q, gen = live.gen) {
       // commands still count as running work while they are alive, so a restart never cuts them off.
       const entry = workerStarted(live.workers, m, meta, gen);
       if (!entry) continue;
+      entry.own = live.workerByToolUse.has(m.tool_use_id); // launched by her, not a worker's helper
+      if (!entry.own) entry.parents = [...live.workers].filter(([id, w]) => w.own && id !== m.task_id).map(([id]) => id);
       live.endedWorkers.delete(m.task_id);
       pushGate.bindTask(m.tool_use_id, m.task_id);
       live.lastActivityAt = Date.now();
@@ -997,6 +1010,20 @@ async function consume(q, gen = live.gen) {
       if (meta && meta.shown && !m.ambient) {
         const item = appendThread({ kind: 'worker', phase: 'done', status: m.status, agent: meta.agent, model: meta.model, task: meta.task, ...(m.output_file ? { outputFile: m.output_file } : {}) });
         broadcast({ type: 'worker', ...item });
+        if (meta.own === false && Array.isArray(meta.parents) && meta.parents.length && meta.parents.every((id) => !live.workers.has(id))) {
+          console.log(`[orphan] "${meta.task}" finished after its lead ended — handing it to her`);
+          deliver(`${nowLine()}\n${orphanNote(meta.task, m.output_file)}`, [], { system: true });
+        } else if (meta.own !== false) {
+          if (live.hiddenTurn) live.missedDuringHidden.push(meta.task);
+          else { live.meanwhile.push(meta.task); if (live.meanwhile.length > 8) live.meanwhile.shift(); }
+        }
+      }
+    } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
+      // what her own checks returned this turn: evidence for the claim audit
+      for (const b of m.message.content) {
+        if (b?.type !== 'tool_result') continue;
+        const c = typeof b.content === 'string' ? b.content : (Array.isArray(b.content) ? b.content.map((x) => x?.text || '').join('') : '');
+        if (c && live.turnEvidence.join('').length < 20000) live.turnEvidence.push(c.slice(0, 2500));
       }
     } else if (m.type === 'assistant') {
       if (m.parent_tool_use_id) continue; // a worker's own messages — not una speaking
@@ -1039,8 +1066,9 @@ async function consume(q, gen = live.gen) {
       live.ourInterrupt = false;
       live.muted = false; // a muted turn ends here; the next one is shown again
       const saidThisTurn = live.turnSaid.join('\n');
+      const turnEvidence = live.turnEvidence.splice(0).join('\n\n');
       live.turnSaid = [];
-      if (!ours && !m.is_error && (!m.subtype || m.subtype === 'success') && hasClaim(saidThisTurn)) auditClaim(saidThisTurn);
+      if (!ours && !m.is_error && (!m.subtype || m.subtype === 'success') && !live.hiddenTurn && needsAudit(saidThisTurn)) auditClaim(saidThisTurn, turnEvidence);
       if (ours && (m.is_error || (m.subtype && m.subtype !== 'success'))) {
         // Escape with no worker running: the cut reply is not a failure, the next message carries the context
         console.log('[steer] turn interrupted on purpose');
@@ -1058,7 +1086,18 @@ async function consume(q, gen = live.gen) {
       live.limitInfo = null;
       commitMarks();
       live.nightTurn = false;
-      if (live.hiddenTurn) { console.log(`[${live.hiddenTurn}] done (context ${live.lastCtx})`); live.hiddenTurn = ''; }
+      if (live.hiddenTurn) {
+        console.log(`[${live.hiddenTurn}] done (context ${live.lastCtx})`);
+        live.hiddenTurn = '';
+        setBusy(false);
+        const held = live.heldDuringHidden.splice(0);
+        const missed = live.missedDuringHidden.splice(0);
+        if (held.length || missed.length) console.log(`[hidden] delivering ${held.length} held message(s), ${missed.length} missed report(s)`);
+        for (const h of held) deliver(h.text, h.attachments, h.opts);
+        if (missed.length) deliver(`${nowLine()}\n${missedNote(missed)}`, [], { system: true });
+        if (!held.length && !missed.length) afterTurn();
+        continue;
+      }
       setBusy(false);
       afterTurn();
     }
@@ -1168,6 +1207,12 @@ function deliver(text, attachments = [], opts = {}) {
     if (!live.turnActive) setBusy(true);
     return;
   }
+  // the same for a hidden write-down or re-read: a message answered inside it would never be shown (22 Dec)
+  if (live.hiddenTurn) {
+    live.heldDuringHidden.push({ text, attachments, opts });
+    return;
+  }
+  if (opts.user && live.meanwhile.length) { opts = { ...opts, meanwhile: live.meanwhile.splice(0) }; }
   live.lastActivityAt = Date.now();
   // A night-shift note must never count as the person's words (it mentions "push" and "PR"). Each of the person's
   // messages replaces the push allowance: no push word → nothing is unlocked for what she dispatches in reply.
@@ -1214,6 +1259,7 @@ function deliver(text, attachments = [], opts = {}) {
     saveNight();
   }
   if (opts.user && live.steer) { prefix += steerNote(live.steer); live.steer = null; }
+  if (opts.meanwhile?.length) prefix += `${meanwhileNote(opts.meanwhile)}\n`;
   if (opts.memory) prefix += `<memory>What your mind (TrueMemory) holds about this message, read before you answer or act; it outranks your guess:\n${opts.memory}\n</memory>\n`;
   if (opts.user) live.muted = false; // their next message may be folded into the muted turn: her answer to it must show
   // safety net: workers an interrupt killed are reported in the very next <open-work>, whatever the message is
@@ -1611,8 +1657,8 @@ function refreshTruth() {
   for (const c of readTasksRaw()) {
     const args = ghArgs(c);
     if (!args || ['merged', 'done'].includes(String(c.stage))) continue;
-    execFile('gh', args, { timeout: 30000 }, (err, out) => {
-      if (err) { console.log(`[truth] ${c.name}: ${String(err.message).split('\n')[0]}`); return; }
+    execFile('gh', args, { timeout: 30000 }, (err, out, stderr) => {
+      if (err) { console.log(`[truth] ${c.name}: ${String(stderr || err.message).trim().split('\n').pop().slice(0, 160)}`); return; }
       try { live.truth[c.name] = summarisePrs(JSON.parse(out)); pushTasks(true); } catch {}
     });
   }
@@ -1631,7 +1677,7 @@ function superviseTick(now = Date.now()) {
 }
 
 /** An independent one-shot Opus check of a claim she just made, against the evidence she had (recent reports and check files). */
-async function auditClaim(claim) {
+async function auditClaim(claim, ownChecks = '') {
   if (live.auditing) return;
   live.auditing = true;
   try {
@@ -1645,7 +1691,12 @@ async function auditClaim(claim) {
         .filter((f) => fs.statSync(f).mtimeMs > since).slice(-3).map((f) => `## check file ${path.basename(f)}\n${tailOf(f, 3000)}`);
     } catch {}
     const state = ['mind/workload.md'].map((rel) => `## ${rel}\n${tailOf(path.join(HUB_DIR, rel), 4000)}`);
-    const evidence = [...reports, ...checks, ...state].join('\n\n') || '(no worker report or check file in the last two hours)';
+    const running = [...live.workers.values()].filter((w) => w.shown).map((w) => `- ${w.task} (started ${new Date(w.started).toTimeString().slice(0, 5)})`);
+    const evidence = [
+      `## RUNNING WORKERS right now\n${running.join('\n') || '(none)'}`,
+      `## her own checks this turn\n${ownChecks || '(none)'}`,
+      ...reports, ...checks, ...state,
+    ].join('\n\n');
     let out = '';
     for await (const m of query({ prompt: auditPrompt({ claim, evidence }), options: { model: 'claude-opus-5-5', maxTurns: 1, allowedTools: [], settingSources: [], cwd: HUB_DIR } })) {
       if (m.type === 'assistant') for (const b of m.message?.content || []) if (b.type === 'text') out += b.text;

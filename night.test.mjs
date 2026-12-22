@@ -75,7 +75,7 @@ const keep = await hook({ tool_name: 'Agent', tool_input: { description: 'x', mo
 eq('an explicit model is kept', keep.hookSpecificOutput?.updatedInput, undefined);
 const rd = await hook({ tool_name: 'Agent', tool_input: { description: 'x', subagent_type: 'reader', prompt: 'Time box: 10 min' } });
 eq('named crew member untouched', rd.hookSpecificOutput?.updatedInput, undefined);
-const wk = await hook({ tool_name: 'Agent', tool_input: { description: 'x' }, agent_id: 'w1' });
+const wk = await hook({ tool_name: 'Agent', tool_input: { description: 'x', run_in_background: false }, agent_id: 'w1' });
 eq("a worker's own sub-worker follows the same rule", wk.hookSpecificOutput?.updatedInput?.model, 'sonnet');
 const blocked = await fenceHook('go', () => true)({ tool_name: 'Agent', tool_input: { description: 'x' } });
 eq('no new workers once the night share is used', blocked.hookSpecificOutput?.permissionDecision, 'deny');

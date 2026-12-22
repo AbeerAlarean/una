@@ -84,3 +84,28 @@ test('status-only replies nobody asked for are dropped', () => {
   assert.equal(isEmptyStatus('No change on the card, but #407 is now safe to merge: Sam approved and every check passed, the scan is green and nothing else changed on any surface.'), false);
   assert.equal(isEmptyStatus('#407 is safe to merge.'), false);
 });
+
+// 22 Dec: the stalls of that night, replayed.
+import { underApprovedPlan, needsAudit, missedNote, orphanNote, meanwhileNote } from './guard.mjs';
+test('approved plan work is never held by a later question (16:20 and 22:53 on 22 Dec)', () => {
+  const cards = [
+    { name: 'Page editor in every app', title: 'Funnel kit', focus: true, plan: 'mind/plans/funnel-kit-pr-cut.md', state: 'moving' },
+    { name: 'Lifebook tag', focus: false, plan: 'mind/plans/x.md' },
+    { name: 'Waiting one', focus: true, plan: 'p.md', state: 'needs-you' },
+  ];
+  assert.equal(underApprovedPlan('[Page editor in every app] raise 4 screen parts to merged', cards, matchCard), true);
+  assert.equal(underApprovedPlan('[Funnel kit] raise part 8', cards, matchCard), true);
+  assert.equal(underApprovedPlan('[Lifebook tag] push', cards, matchCard), false, 'not in focus: needs the go');
+  assert.equal(underApprovedPlan('[Waiting one] push', cards, matchCard), false, 'it waits on the person');
+  assert.equal(underApprovedPlan('untagged push', cards, matchCard), false);
+});
+test('"keeps going overnight" with nothing running is audited (21:25 on 22 Dec)', () => {
+  assert.equal(needsAudit('Canvas part 7 and the 3 screen parts keep going overnight until they\'re merged.'), true);
+  assert.equal(needsAudit('I\'ll push it once the checks are green.'), true);
+  assert.equal(needsAudit('Good night.'), false);
+});
+test('missed, orphan and meanwhile notes name the work', () => {
+  assert.match(missedNote(['Opus final pass part a']), /^<missed>.*"Opus final pass part a".*launch the next step/s);
+  assert.match(orphanNote('Opus Holocron review part d', '/tmp/x.output'), /^<orphan>.*part d.*\/tmp\/x\.output.*relaunch the lead/s);
+  assert.match(meanwhileNote(['[Funnel kit] raise part 7']), /^<meanwhile>.*ONE short "Meanwhile" line/s);
+});

@@ -78,8 +78,10 @@ test('hook: a worker brief gets the cards appended AND the model default', async
   assert.deepEqual(opus, {});
   const action = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] raise it', prompt: 'then push the branch and open a draft PR. Time box: 5 min' } });
   assert.match(action.hookSpecificOutput.updatedInput.prompt, /Before any push, PR, close or ticket action/); // the action checklist rides every such brief
-  const worker = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'storyblok' }, agent_id: 'w1' });
+  const worker = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'storyblok', run_in_background: false }, agent_id: 'w1' });
   assert.equal(worker.hookSpecificOutput.updatedInput.prompt, 'storyblok'); // only her own briefs get notes
+  const bgHelper = await hook({ tool_name: 'Agent', tool_input: { description: 'Opus final pass part a', prompt: 'review' }, agent_id: 'w1' });
+  assert.equal(bgHelper.hookSpecificOutput.permissionDecision, 'deny'); // 22 Dec: a worker waits for its own helpers
 });
 test('boot: local notes first, a file over budget is cut LOUDLY (never the rules), project outline, cards index, plans', () => {
   w('mind/agreement.md', 'A'.repeat(50000));
