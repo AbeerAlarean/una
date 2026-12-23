@@ -109,3 +109,22 @@ test('missed, orphan and meanwhile notes name the work', () => {
   assert.match(orphanNote('Opus Holocron review part d', '/tmp/x.output'), /^<orphan>.*part d.*\/tmp\/x\.output.*relaunch the lead/s);
   assert.match(meanwhileNote(['[Funnel kit] raise part 7']), /^<meanwhile>.*ONE short "Meanwhile" line/s);
 });
+
+// 23 Dec: check before speaking.
+import { parseSpeak, speakPrompt, verifyNote, BUGFIX_RE } from './guard.mjs';
+test('the before-speaking check: noise dropped, an answer never lost, unchecked facts sent back', () => {
+  assert.deepEqual(parseSpeak('{"send": false, "unchecked": [], "text": ""}', { draft: 'No change since 10:12.', waiting: false }), { send: false, unchecked: [], text: '' });
+  assert.equal(parseSpeak('{"send": false, "unchecked": [], "text": ""}', { draft: 'Yes, it is merged.', waiting: true }).send, true, 'the person asked: always answered');
+  assert.equal(parseSpeak('garbage', { draft: 'answer', waiting: true }).text, 'answer', 'a broken check never loses an answer');
+  assert.equal(parseSpeak('garbage', { draft: 'progress', waiting: false }).send, false, 'a broken check never adds noise');
+  const v = parseSpeak('{"send": true, "unchecked": ["the plan says this is Abir\\u0027s call"], "text": "x"}', { draft: 'x', waiting: true });
+  assert.deepEqual(v.unchecked, ["the plan says this is Abir's call"]);
+  assert.match(verifyNote(v.unchecked), /^<verify>.*NOT sent.*a worker's word is not enough/s);
+  assert.match(speakPrompt({ draft: 'd', personAsked: 'q', evidence: 'e', final: true }), /FINAL PASS/);
+  assert.doesNotMatch(speakPrompt({ draft: 'd', personAsked: '', evidence: 'e' }), /FINAL PASS/);
+});
+test('a bug or reviewer fix skips the design step (the 23 Dec brand-click hold)', () => {
+  assert.equal(uiNeedsExpert({ subagent_type: 'builder', description: '[Funnel kit] fix Holocron must-fix: brand click closes the picker', prompt: 'keep the picker open on a brand click' }), false);
+  assert.equal(uiNeedsExpert({ subagent_type: 'builder', description: '[Funnel kit] new table spacing', prompt: 'even spacing' }), true);
+  assert.ok(BUGFIX_RE.test('a reviewer finding'));
+});

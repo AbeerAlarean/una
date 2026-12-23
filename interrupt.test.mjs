@@ -31,6 +31,10 @@ const D = process.env.DATA_DIR;
 const record = (file, value) => fs.appendFileSync(path.join(D, file), JSON.stringify(value) + '\\n');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function query({ prompt, options }) {
+  if (typeof prompt === 'string' && prompt.startsWith('You are the last check')) {
+    record('speak', prompt.slice(prompt.indexOf('THE ASSISTANT\\'S DRAFT'), prompt.indexOf('WHAT THE ASSISTANT ACTUALLY')));
+    return (async function* () { yield { type: 'assistant', message: { content: [{ type: 'text', text: process.env.FAKE_SPEAK || '{"send": true, "unchecked": [], "text": ""}' }] } }; yield { type: 'result', subtype: 'success', result: '' }; })();
+  }
   record('options', { perTaskStopAffordance: options.perTaskStopAffordance === true });
   let interrupted = false;
   async function* run() {
@@ -142,8 +146,8 @@ test('the conversation declares the per-task stop control, so an interrupt would
 test('a message sent while she answers never interrupts: it is queued and answered right after', async (t) => {
   const s = await startServer(t);
   await s.post('/message', { text: 'slow with worker' });
-  await s.until(() => s.said().includes('PART ONE'));
-  assert.equal((await s.health()).workers, 1);
+  await s.until(async () => (await s.health()).workers === 1);
+  assert.deepEqual(s.said(), [], 'a reply is held until its turn ends, then checked (23 Dec)');
   await s.post('/message', { text: 'and also this' });
   await sleep(200);
   assert.deepEqual(s.read('interrupt'), [], 'no SDK interrupt for a message');
@@ -151,7 +155,7 @@ test('a message sent while she answers never interrupts: it is queued and answer
   assert.equal((await s.health()).workers, 1, 'the worker is still running');
   s.release();
   await s.until(() => s.said().some((x) => x.startsWith('ANSWER')));
-  assert.deepEqual(s.said(), ['PART ONE', 'PART TWO', 'ANSWER and also this'], 'the first reply finished, then the new message was answered');
+  assert.deepEqual(s.said(), ['PART ONE\nPART TWO', 'ANSWER and also this'], 'the first reply arrives whole, then the new message is answered');
   const chat = s.read('chat');
   assert.equal(chat.length, 2);
   assert.doesNotMatch(chat[1], /<interrupted>/, 'nothing was cut, so no interrupted note');
@@ -161,28 +165,28 @@ test('a message sent while she answers never interrupts: it is queued and answer
 test('Stop while a worker runs: no interrupt, the rest of the reply is hidden, the next message says so', async (t) => {
   const s = await startServer(t);
   await s.post('/message', { text: 'slow with worker' });
-  await s.until(() => s.said().includes('PART ONE'));
+  await s.until(async () => (await s.health()).workers === 1);
   const r = await (await s.post('/stop')).json();
   assert.equal(r.workers, 1);
   assert.equal((await s.health()).busy, false, 'the window shows her idle at once');
   s.release();
   await sleep(300);
   assert.deepEqual(s.read('interrupt'), [], 'no SDK interrupt while a worker runs');
-  assert.deepEqual(s.said(), ['PART ONE'], 'nothing after the Stop reaches the window');
+  assert.deepEqual(s.said(), [], 'nothing of a stopped reply reaches the window (it was still held)');
   assert.equal((await s.health()).workers, 1, 'the worker kept running');
   await s.post('/message', { text: 'next one' });
   await s.until(() => s.said().some((x) => x.startsWith('ANSWER')));
   const last = s.read('chat').at(-1);
   assert.match(last, /<interrupted>The person pressed Stop on your reply to "slow with worker"/);
   assert.match(last, /nothing was cut/);
-  assert.match(last, /you had already said: "PART ONE"/);
   assert.equal(s.said().at(-1), 'ANSWER next one', 'her answer to the next message is shown again');
 });
 
 test('Stop with nothing running still cuts the reply (the old behaviour, safe without workers)', async (t) => {
   const s = await startServer(t);
   await s.post('/message', { text: 'slow alone' });
-  await s.until(() => s.said().includes('PART ONE'));
+  await s.until(() => s.read('chat').length === 1);
+  await sleep(150);
   await s.post('/stop');
   await s.until(() => s.read('interrupt').length === 1);
   await s.post('/message', { text: 'after stop' });
@@ -194,7 +198,8 @@ test('Stop with nothing running still cuts the reply (the old behaviour, safe wi
 test('safety net: a worker killed by an interrupt anyway is reported in the next <open-work> as DIED', async (t) => {
   const s = await startServer(t);
   await s.post('/message', { text: 'slow hidden worker' }); // the server's map lost the worker, so it believes nothing runs
-  await s.until(() => s.said().includes('PART ONE'));
+  await s.until(() => s.read('chat').length === 1);
+  await sleep(150);
   await s.post('/stop');
   await s.until(() => s.read('interrupt').length === 1);
   await sleep(300);

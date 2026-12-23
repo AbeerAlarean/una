@@ -26,7 +26,15 @@ export const tool = (...args) => args;
 export const createSdkMcpServer = (server) => server;
 const record = (file, value) => fs.appendFileSync(path.join(process.env.DATA_DIR, file), JSON.stringify(value) + '\\n');
 const limit = "You've hit your limit";
-export async function* query({ prompt, options }) {
+export function query(args) {
+  const { prompt } = args;
+  if (typeof prompt === 'string' && prompt.startsWith('You are the last check')) {
+    record('speak', prompt.slice(prompt.indexOf('THE ASSISTANT\\'S DRAFT'), prompt.indexOf('WHAT THE ASSISTANT ACTUALLY')));
+    return (async function* () { yield { type: 'assistant', message: { content: [{ type: 'text', text: process.env.FAKE_SPEAK || '{"send": true, "unchecked": [], "text": ""}' }] } }; yield { type: 'result', subtype: 'success', result: '' }; })();
+  }
+  return realQuery(args);
+}
+async function* realQuery({ prompt, options }) {
   if (typeof prompt === 'string') {
     record('claude-worker', prompt);
     yield { type: 'result', is_error: true, result: limit };
@@ -75,7 +83,7 @@ echo run >> "$DATA_DIR/codex"
 `;
 
 // legacy = old Codex settings left behind in the hub (a card's engine field, mind/engine.json): they must change nothing.
-async function startServer(t, { legacy = false, limit = false, worker = null, approved = false } = {}) {
+async function startServer(t, { legacy = false, limit = false, worker = null, approved = false, speak = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'una-server-'));
   const write = (file, text) => {
     const target = path.join(root, file);
@@ -113,6 +121,7 @@ async function startServer(t, { legacy = false, limit = false, worker = null, ap
       DATA_DIR: path.join(root, 'data'),
       PATH: `${path.join(root, 'bin')}:${process.env.PATH}`, SAHAR_CLEANUP: 'off', NIGHT_CAFFEINATE: '0',
       WORKER_LIMIT: limit ? '1' : '0',
+      ...(speak ? { FAKE_SPEAK: speak } : {}),
       FAKE_WORKER: JSON.stringify(worker || { description: '[Example task] check GitHub PRs', subagent_type: 'builder', prompt: brief }),
     },
   });
@@ -246,14 +255,10 @@ test('cards carry their sub-items; a card without items has none', async (t) => 
 });
 
 // 21 Dec 2026: the person's decisions enforced through the REAL server, not only as rules.
-test('a question gets an answer: a brief that changes something is refused, then runs after the go', async (t) => {
+test('a question no longer holds work (23 Dec: the hold made her ask instead of decide)', async (t) => {
   const worker = { description: '[Example task] create rollback branch at pre-407 main', subagent_type: 'builder', prompt: 'git branch rollback/pre-407 and push it.\nDone means: branch on GitHub.\nTime box: 5 min' };
   const s = await startServer(t, { worker });
   await s.post('/message', { text: 'can you tell me which branch to revert to and start the worker' });
-  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
-  await sleep(200);
-  assert.deepEqual(s.read('claude-worker'), [], 'asked a question: nothing was created');
-  await s.post('/message', { text: 'go ahead and start the worker' });
   await s.until(() => s.read('claude-worker').length === 1);
 });
 test('a worker tag that names no card is refused, and no junk card appears', async (t) => {
@@ -282,4 +287,19 @@ test('a question does not hold work under an approved plan', async (t) => {
   const s = await startServer(t, { approved: true, worker: { description: '[Example task] push the branch and open the PR', subagent_type: 'builder', prompt: 'push and open a draft PR.\nDone means: PR up.\nTime box: 5 min' } });
   await s.post('/message', { text: 'where are we? can you start the worker' });
   await s.until(() => s.read('claude-worker').length === 1);
+});
+
+// 23 Dec: check before speaking. Nothing reaches the person unchecked or as noise; their question always gets an answer.
+test('a reply with unchecked facts is sent back to her hidden, then only the checked version is shown', async (t) => {
+  const s = await startServer(t, { speak: '{"send": true, "unchecked": ["the plan says it is her call"], "text": "CHECKED ANSWER"}' });
+  await s.post('/message', { text: 'where are we on the kit' });
+  await s.until(() => s.read('chat').some((c) => /<verify>/.test(c)));
+  assert.ok(!s.thread().some((e) => e.kind === 'tally' && /the plan says/.test(e.text)), 'the unchecked draft never reached the window');
+  await s.until(() => s.thread().some((e) => e.kind === 'tally' && e.text === 'CHECKED ANSWER'));
+  assert.equal(s.thread().filter((e) => e.kind === 'tally').length, 1, 'one message, no correction');
+});
+test('the person always gets an answer, even when the check calls it noise', async (t) => {
+  const s = await startServer(t, { speak: '{"send": false, "unchecked": [], "text": ""}' });
+  await s.post('/message', { text: 'where are we on the kit' });
+  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
 });

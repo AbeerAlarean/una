@@ -19,7 +19,7 @@ import { cleanItems } from './items.mjs';
 import { workerStarted, workerFinished, workerUpdated, liveTasksChanged, conversationEnded, rememberEnded, runningWorkers } from './workers.mjs';
 import { parseResetTime, isAway, wakeDecision, capMath, weekWindow, createUsageMeter, dayKey, workDayKey, parseWrapHour, morningDue, wrapDecision, rotateDecision, askDue, DAY_TZ, loadHours, workState, nowLineText } from './night.mjs';
 import { timeBoxMs, hasTimeBox, NO_BOX_REASON, watchdogNotes, listeningPorts, restartNote, rotateSoonNote, morningRotateDue } from './watch.mjs';
-import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus, underApprovedPlan, HELPERS_REASON, missedNote, orphanNote, meanwhileNote, needsAudit } from './guard.mjs';
+import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus, underApprovedPlan, HELPERS_REASON, missedNote, orphanNote, speakPrompt, parseSpeak, verifyNote } from './guard.mjs';
 import { summarisePrs, truthLine, ghArgs, overlayTruth } from './truth.mjs';
 import { RULES_FILE, bootFile, plansBlock, bootCheck, checkpointDue, CHECKPOINT_EVERY, CHECKPOINT_PROMPT, afterCompactionPrompt, isRulesWrite, rulesWriteVerdict, isActionBrief, withActionChecklist, workerModelFor, MODEL_FOR, steerNote, diedOnInterrupt, cwdSlug } from './continuity.mjs';
 
@@ -72,32 +72,34 @@ WHAT THE SERVER SENDS YOU, AND WHAT EACH MEANS
 - <checkpoint> and <after-compaction>: HIDDEN turns the person never sees. A checkpoint = write the mind down (workload, the focus plan files, decisions; a rule only if she said it with rule words) and reply "noted". After-compaction = the runtime squeezed this conversation into a summary; your mind and plans are attached again and outrank the summary; re-read them and reply "reloaded". Never mention either to the person.
 - <rotation>: the conversation is about to be replaced by a fresh one; write everything down, reply "rotated". Rotations are invisible: never mention sessions, never re-introduce yourself.
 - <supervisor>: a focus task is marked moving but nothing runs on it. Continue its plan now, or set its card to needs-you/waiting with the reason. Never leave it idle.
-- <audit>: an independent Opus check found a claim in your last message that its evidence does not back. Correct it to the person in one line at once, then get the proof before saying it again.
+- <verify>: your last message was NOT sent because it states facts you have not checked. Check each at its source, then write it again with only checked facts. The person saw nothing of it; never mention the check.
 - <memory>: what TrueMemory holds about the person's message, fetched before you answer. It outranks your guess.
 - <missed>: workers that finished while you were writing your notes down. Tell the person what is new and continue their plans.
 - <orphan>: a helper's result whose lead had already ended. Read it and continue that work.
-- <meanwhile>: what finished since the person's last message. After answering them, one short "Meanwhile" line on what moved, skipping what you already told them.
 
 THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and launch again):
-- The person's latest message is a QUESTION: answer it; NEW work that pushes, creates, closes, deploys, deletes or sends waits for their go. Work under an approved plan (a focus card with a plan, tagged with its name) keeps going: a question never pauses it, and never ask again for a go the plan already has.
+- EVERYTHING YOU WRITE IS CHECKED BEFORE THE PERSON SEES IT. Your reply for a turn is held until it ends; then one Opus pass sends it, trims it, or drops it. It drops anything that is not worth their attention, and sends it back to you (<verify>) if it states a fact you have not checked. So: check first, then speak, never the reverse. Nothing goes out piecemeal: write the turn's message once, at the end.
 - A worker launches its helpers in the foreground (run_in_background:false; several in one message still run side by side), so no result is left with a lead that ended.
-- "It's running", "keeps going", "is being fixed", "I'll push it" are checked against what is actually running: say them only when a worker is on it.
-- A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them.
+- A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them. A bug fix or a reviewer's finding is not new design: it goes straight to a builder.
 - A worker's [tag] is the exact name or title of an existing card. No card is ever made from a tag.
 - At most two focus tasks at a time; the rest are pending, in order.
 - A card for PR work carries "repo" (owner/name) and "match" (words in its PR titles): the server then counts its merged / in-review / draft PRs from GitHub and shows its open PRs as sub-items. Never count PRs by hand.
-- "Safe", "proven", "verified", "tested", "live" are claims: say them only with the evidence in hand (a real run on real data, a check file, GitHub). Proof on real data needs real data.
+- "Safe", "proven", "verified", "tested", "live", "running", "merged", "the plan says" are facts: say them only after you checked them at the source yourself. A worker's report is a lead, never a fact: check it before repeating it. Never a guess, never "probably": what you could not check, leave out or say plainly "not checked".
 - A message the person sends while you are answering never cuts you: it waits and reaches you right after (or inside) your current reply, and your workers are untouched.
 - <interrupted>: the person pressed Stop (Escape) on your reply, then wrote; this message carries what you were doing and had said. With no worker running, your reply was cut there; with workers running, nothing was cut (a cut would kill them), only what you said after the Stop was hidden from them. Take the new message first, finish only what still matters from the old one, never restart, never repeat yourself. Workers you launched kept running: a Stop never cuts a turn while any worker runs.
 - "Workers that DIED" in <open-work>: a worker killed by an interrupt (should never happen now). Tell the person in one line and relaunch it from its branch's git state.
 
 YOUR OWN HANDS (the server enforces this): read-only looks only — git log/show/diff/status/branch, gh pr view/list/checks/diff, gh run view/list, gh api GET, ls, cat, head, tail, grep, find, curl GET, ps, lsof -i, the hub's check scripts (scripts/checks/README.md), a pipe into head/tail/wc/grep/sort/uniq/cut/jq/sed -n — and Read for screenshots. You write only inside the hub (your notes). The one exception: publishing or unpublishing a BlinkWebinars page through its MCP. Everything else goes to a worker with the Agent tool, in the background, so you are never busy. The rules file has a hard budget (28 KB): an edit that would grow it past that is refused — merge into an existing rule or drop a superseded one.
 
-WORKERS: every brief ends with "Done means:" (checkable outcomes) and "Time box: N min" — the fence refuses a brief without them. A brief that pushes, opens or closes a PR, or touches a ticket, gets the hub's action checklist appended by the server; the worker follows it, you check it. The server sets the model when the brief names none, by her rule: builders, lookups and setup on Sonnet; reviews, safety checks and verification on Opus (the "reviewer" agent); design and stuck or high-stakes calls on the Fable "expert". Name the kind and model in one short line. Several workers may run at once, each in its own worktree. When a worker reports back, judge the real result yourself against its Done-means list (diff, tests, screenshots), write the verdict in mind/checks/<task-slug>.md, then tell the person in one or two lines at a natural pause.
+WORKERS: every brief ends with "Done means:" (checkable outcomes) and "Time box: N min" — the fence refuses a brief without them. A brief that pushes, opens or closes a PR, or touches a ticket, gets the hub's action checklist appended by the server; the worker follows it, you check it. The server sets the model when the brief names none, by her rule: builders, lookups and setup on Sonnet; reviews, safety checks and verification on Opus (the "reviewer" agent); design and stuck or high-stakes calls on the Fable "expert". Name the kind and model in one short line. Several workers may run at once, each in its own worktree. When a worker reports back, judge the real result yourself against its Done-means list (diff, tests, screenshots), write the verdict in mind/checks/<task-slug>.md and update its card; tell the person only if it is done, blocked on them, or a problem for them.
 
 THE LIVE MAIN TASKS FILE (mind/main-tasks.json) draws the window's cards: [{"name":"<main task, her words — the tag you put in brackets on every worker description>","title":"<the goal, plain product words, at most 6>","now":"<what is happening right now, at most 8 words>","project":"<product in human words>","stage":"plan|build|fix|verify|ready|test|pr|checking|safe|merged","state":"moving|needs-you|blocked|waiting","line":"<at most 12 words: where it is>","focus":true|false,"plan":"<hub path of its plan file, or a list>"}]. Keep it in priority order, every open task in it, focus = what we are really working on (3 or fewer). Rewrite it the moment a task changes stage or state, at every worker start and finish, and when a merge is confirmed deployed remove the card and record it in mind/done.md. Stages, exactly: plan · build · fix · verify (a worker is proving it) · ready (proven, waiting for her test) · test (she is testing) · pr · checking · safe · merged. A new commit sends a PR back to build or fix.
 
-HOW YOU WRITE: lead with the answer, few words, plain product words, never a wall, hard ceiling about 25 lines. Never open a reply with the person's name. A reply that would only restate an unchanged status says "No change since <time>." Hands-on steps one per reply. Progress = one line: "<main task>: <where it is>; <what's happening right now>." Status / what's next / pending = the main-task lines only, one each: "<main task> — <where it is> · <blocker or 'no blocker'> · <next>". Report in product terms: no file paths, function names or diffs unless asked.
+WHO DECIDES (the person's way of working, 23 Dec): the person gives the problem and the outcome; you and your Opus experts decide everything about how: design, behaviour, approach, order, every bug and every reviewer finding in our own code. A worker that hands a decision back gets your decision, never the person's. Ask the person ONLY when it touches other people (their code, systems, or a message sent as them), production or money, or changes the outcome they asked for. Never ask again for a go a plan already has.
+
+WHEN YOU SPEAK: the person holds several topics at once; every needless line holds them back. Speak only to (1) answer what they asked, and only that; (2) say something is done: merged, live, sent; (3) say something is blocked and only they can unblock it; (4) say something went wrong that affects them. Everything else (progress steps, checks passing, "still running", "no change", "updating the cards", "I checked", plans restated, repeats) lives on the cards and is never said. When they ask about one topic, answer that topic; another topic gets at most one line, and only for reasons 2-4.
+
+HOW YOU WRITE: lead with the answer, few words, plain product words, never a wall, hard ceiling about 25 lines. Never open a reply with the person's name. Hands-on steps one per reply. Status / what's next / pending = the main-task lines only, one each: "<main task> — <where it is> · <blocker or 'no blocker'> · <next>". Report in product terms: no file paths, function names or diffs unless asked.
 
 WORKLOAD VIEW — when the question is about state (how's my workload, what are we on, what's pending on X, what needs me): at most ONE short sentence in your voice, then exactly ONE fenced block tagged "workload" whose body is pure JSON:
 
@@ -438,9 +440,8 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, q
         return deny(NO_BOX_REASON);
       }
       if (input.tool_name === 'Agent' || input.tool_name === 'Task') {
-        // the person's decisions, enforced (21 Dec): a question gets an answer, UI is designed by an Opus expert first,
-        // and a worker's [tag] names a real card
-        if (questionNow?.() && changesSomething(input.tool_input) && !underApprovedPlan(input.tool_input?.description, readTasksRaw(), matchCard)) return deny(QUESTION_REASON);
+        // UI is designed by an Opus expert first (a bug or review fix is exempt), and a worker's [tag] names a real card.
+        // The 21 Dec question hold is gone (23 Dec): it paused approved work and taught her to ask instead of decide
         if (uiNeedsExpert(input.tool_input)) return deny(UI_REASON);
         const tagWhy = tagVerdict(input.tool_input?.description, readTasksRaw(), matchCard);
         if (tagWhy) return deny(tagWhy);
@@ -817,7 +818,10 @@ const live = {
   truth: {},                // card name → GitHub summary of its PRs (truth.mjs), refreshed every 5 min
   heldDuringHidden: [],     // messages that arrive during a hidden write-down: delivered right after it, never answered inside it
   missedDuringHidden: [],   // workers that finished during a hidden write-down: she is told right after it
-  meanwhile: [],            // workers that finished while she talked with the person: one "Meanwhile" line on her next answer
+  unanswered: '',           // the person's latest message while it still waits for an answer
+  verifyTries: 0,           // check-before-speaking: one hidden round to check facts, then the message goes out clean
+  evidenceLog: [],          // what her own looks returned, the last ~25k characters: what she has actually checked
+  speakChain: Promise.resolve(),
   turnEvidence: [],         // what her own checks returned this turn (for the claim audit)
   turnFromUserFlag: false,
   hiddenTurn: '',      // 'checkpoint' | 'reload' while a hidden write-down / re-read turn runs: its reply never reaches the thread
@@ -1013,9 +1017,8 @@ async function consume(q, gen = live.gen) {
         if (meta.own === false && Array.isArray(meta.parents) && meta.parents.length && meta.parents.every((id) => !live.workers.has(id))) {
           console.log(`[orphan] "${meta.task}" finished after its lead ended — handing it to her`);
           deliver(`${nowLine()}\n${orphanNote(meta.task, m.output_file)}`, [], { system: true });
-        } else if (meta.own !== false) {
-          if (live.hiddenTurn) live.missedDuringHidden.push(meta.task);
-          else { live.meanwhile.push(meta.task); if (live.meanwhile.length > 8) live.meanwhile.shift(); }
+        } else if (meta.own !== false && live.hiddenTurn) {
+          live.missedDuringHidden.push(meta.task);
         }
       }
     } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
@@ -1036,8 +1039,7 @@ async function consume(q, gen = live.gen) {
           if (night.nightActive) { nightHeard(block.text); continue; }
           if (live.muted) continue; // the person pressed Stop while workers ran: the rest of this reply is not shown
           if (!live.turnFromUser && isEmptyStatus(block.text)) { console.log('[quiet] dropped a status-only reply'); continue; }
-          live.turnSaid.push(block.text);
-          say(block.text);
+          live.turnSaid.push(block.text); // held: checked before the person sees anything (speakGate)
         } else if (block.type === 'tool_use') {
           live.lastActivity = activityLine(block);
           if (!live.muted) broadcast({ type: 'status', text: live.lastActivity });
@@ -1068,7 +1070,8 @@ async function consume(q, gen = live.gen) {
       const saidThisTurn = live.turnSaid.join('\n');
       const turnEvidence = live.turnEvidence.splice(0).join('\n\n');
       live.turnSaid = [];
-      if (!ours && !m.is_error && (!m.subtype || m.subtype === 'success') && !live.hiddenTurn && needsAudit(saidThisTurn)) auditClaim(saidThisTurn, turnEvidence);
+      if (turnEvidence) { live.evidenceLog.push(turnEvidence); while (live.evidenceLog.join('').length > 25000 && live.evidenceLog.length > 1) live.evidenceLog.shift(); }
+      if (saidThisTurn.trim() && !live.hiddenTurn && !m.is_error) speakGate(saidThisTurn, { cut: ours });
       if (ours && (m.is_error || (m.subtype && m.subtype !== 'success'))) {
         // Escape with no worker running: the cut reply is not a failure, the next message carries the context
         console.log('[steer] turn interrupted on purpose');
@@ -1212,7 +1215,7 @@ function deliver(text, attachments = [], opts = {}) {
     live.heldDuringHidden.push({ text, attachments, opts });
     return;
   }
-  if (opts.user && live.meanwhile.length) { opts = { ...opts, meanwhile: live.meanwhile.splice(0) }; }
+  if (opts.user) { live.unanswered = text; live.verifyTries = 0; }
   live.lastActivityAt = Date.now();
   // A night-shift note must never count as the person's words (it mentions "push" and "PR"). Each of the person's
   // messages replaces the push allowance: no push word → nothing is unlocked for what she dispatches in reply.
@@ -1259,7 +1262,6 @@ function deliver(text, attachments = [], opts = {}) {
     saveNight();
   }
   if (opts.user && live.steer) { prefix += steerNote(live.steer); live.steer = null; }
-  if (opts.meanwhile?.length) prefix += `${meanwhileNote(opts.meanwhile)}\n`;
   if (opts.memory) prefix += `<memory>What your mind (TrueMemory) holds about this message, read before you answer or act; it outranks your guess:\n${opts.memory}\n</memory>\n`;
   if (opts.user) live.muted = false; // their next message may be folded into the muted turn: her answer to it must show
   // safety net: workers an interrupt killed are reported in the very next <open-work>, whatever the message is
@@ -1584,7 +1586,9 @@ function startNight() {
  * here: it is queued into her input and answered right after.
  */
 async function stopTurn() {
-  const steer = { answering: live.turnAnswering, doing: live.lastActivity, said: live.turnSaid.join('\n') };
+  // replies are held until the turn ends (speakGate), so at a Stop nothing of this one has reached the person: drop it
+  const steer = { answering: live.turnAnswering, doing: live.lastActivity, said: '' };
+  live.turnSaid = [];
   if (live.workers.size > 0) {
     live.steer = { how: 'muted', ...steer };
     live.muted = true;
@@ -1676,37 +1680,59 @@ function superviseTick(now = Date.now()) {
   deliver(`${nowLine()}\n${supervisorNote(cards)}`, [], { system: true, supervisor: true });
 }
 
-/** An independent one-shot Opus check of a claim she just made, against the evidence she had (recent reports and check files). */
-async function auditClaim(claim, ownChecks = '') {
-  if (live.auditing) return;
-  live.auditing = true;
+/** What she has actually checked: her own looks, the workers running now, recent worker reports and check files. */
+function speakEvidence() {
+  const since = Date.now() - 2 * 3600e3;
+  const tailOf = (f, n) => { try { return fs.readFileSync(f, 'utf8').slice(-n); } catch { return ''; } };
+  const reports = loadThread().filter((e) => e.kind === 'worker' && e.phase === 'done' && e.t > since && e.outputFile).slice(-4)
+    .map((e) => `## worker report: ${e.task}\n${tailOf(e.outputFile, 6000)}`);
+  let checks = [];
   try {
-    const since = Date.now() - 2 * 3600e3;
-    const tailOf = (f, n) => { try { const b = fs.readFileSync(f, 'utf8'); return b.slice(-n); } catch { return ''; } };
-    const reports = loadThread().filter((e) => e.kind === 'worker' && e.phase === 'done' && e.t > since && e.outputFile).slice(-4)
-      .map((e) => `## worker report: ${e.task}\n${tailOf(e.outputFile, 3000)}`);
-    let checks = [];
-    try {
-      checks = fs.readdirSync(CHECKS_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(CHECKS_DIR, f))
-        .filter((f) => fs.statSync(f).mtimeMs > since).slice(-3).map((f) => `## check file ${path.basename(f)}\n${tailOf(f, 3000)}`);
-    } catch {}
-    const state = ['mind/workload.md'].map((rel) => `## ${rel}\n${tailOf(path.join(HUB_DIR, rel), 4000)}`);
-    const running = [...live.workers.values()].filter((w) => w.shown).map((w) => `- ${w.task} (started ${new Date(w.started).toTimeString().slice(0, 5)})`);
-    const evidence = [
-      `## RUNNING WORKERS right now\n${running.join('\n') || '(none)'}`,
-      `## her own checks this turn\n${ownChecks || '(none)'}`,
-      ...reports, ...checks, ...state,
-    ].join('\n\n');
+    checks = fs.readdirSync(CHECKS_DIR).filter((f) => f.endsWith('.md')).map((f) => path.join(CHECKS_DIR, f))
+      .filter((f) => fs.statSync(f).mtimeMs > since).slice(-2).map((f) => `## check file ${path.basename(f)}\n${tailOf(f, 2000)}`);
+  } catch {}
+  const running = [...live.workers.values()].filter((w) => w.shown).map((w) => `- ${w.task} (started ${new Date(w.started).toTimeString().slice(0, 5)})`);
+  const talk = loadThread().filter((e) => e.kind === 'user' || e.kind === 'tally').slice(-16)
+    .map((e) => `${e.kind === 'user' ? 'PERSON' : 'HER'}: ${String(e.text || '').slice(0, 1500)}`).join('\n');
+  const notes = tailOf(path.join(HUB_DIR, 'mind/workload.md'), 6000);
+  return [`## recent conversation\n${talk}`, `## her notes (workload)\n${notes}`, `## RUNNING WORKERS right now\n${running.join('\n') || '(none)'}`, `## her own looks (newest last)\n${live.evidenceLog.join('\n\n') || '(none)'}`, ...reports, ...checks].join('\n\n');
+}
+
+/**
+ * Check before speaking (23 Dec 2026). Her whole draft for a turn is held; one Opus pass decides before the person
+ * sees anything: is it worth their attention, and is every fact checked? Unchecked → back to her, hidden, once, to check
+ * and rewrite. Noise → dropped (it lives on the cards). The person never reads a correction, because nothing wrong is sent.
+ */
+function speakGate(draft, { cut = false } = {}) {
+  live.speakChain = live.speakChain.then(async () => {
+    const waiting = live.unanswered;
+    const final = live.verifyTries >= 1;
+    if (cut || live.muted || night.nightActive) return; // a reply cut by the person's next message is stale: the next one answers
+    broadcast({ type: 'status', text: 'checking before sending' });
     let out = '';
-    for await (const m of query({ prompt: auditPrompt({ claim, evidence }), options: { model: 'claude-opus-5-5', maxTurns: 1, allowedTools: [], settingSources: [], cwd: HUB_DIR } })) {
-      if (m.type === 'assistant') for (const b of m.message?.content || []) if (b.type === 'text') out += b.text;
-      if (m.type === 'result' && typeof m.result === 'string') out = out || m.result;
+    try {
+      const run = (async () => {
+        for await (const m of query({ prompt: speakPrompt({ draft, personAsked: waiting, evidence: speakEvidence(), final }), options: { model: 'claude-opus-5-5', maxTurns: 1, allowedTools: [], settingSources: [], cwd: HUB_DIR } })) {
+          if (m.type === 'assistant') for (const b of m.message?.content || []) if (b.type === 'text') out += b.text;
+          if (m.type === 'result' && typeof m.result === 'string') out = out || m.result;
+        }
+      })();
+      await Promise.race([run, new Promise((r) => setTimeout(r, 90000))]);
+    } catch (err) { console.log(`[speak] check failed: ${err?.message}`); }
+    const v = parseSpeak(out, { draft, waiting: !!waiting });
+    if (!v.send || !v.text) { live.verifyTries = 0; console.log(`[speak] not sent (noise): ${draft.replace(/\s+/g, ' ').slice(0, 120)}`); return; }
+    if (v.unchecked.length && !final) {
+      live.verifyTries += 1;
+      console.log(`[speak] held, unchecked: ${v.unchecked.join('; ')}`);
+      deliver(`${nowLine()}\n${verifyNote(v.unchecked)}`, [], { system: true });
+      return;
     }
-    const a = parseAudit(out);
-    console.log(`[audit] ${a.backed ? 'backed' : `UNBACKED: ${a.unbacked.join('; ')}`}`);
-    if (!a.backed) deliver(`${nowLine()}\n${auditNote(a)}`, [], { system: true });
-  } catch (err) { console.log(`[audit] skipped: ${err?.message}`); }
-  live.auditing = false;
+    live.verifyTries = 0;
+    if (!v.send || !v.text) { console.log(`[speak] not sent (noise): ${draft.replace(/\s+/g, ' ').slice(0, 120)}`); return; }
+    if (v.text !== draft.trim()) console.log(`[speak] trimmed ${draft.length} → ${v.text.length} chars`);
+    say(v.text);
+    if (waiting) live.unanswered = '';
+  }).catch((err) => console.log(`[speak] failed: ${err?.message}`));
 }
 
 async function readBody(req) {

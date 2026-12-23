@@ -36,6 +36,7 @@ export function uiNeedsExpert(toolInput) {
   const t = toolInput?.subagent_type;
   if (t === 'expert' || t === 'reviewer' || t === 'reader') return false;
   const text = `${toolInput?.description || ''}\n${toolInput?.prompt || ''}`;
+  if (BUGFIX_RE.test(text)) return false; // a bug or review fix is not new design (23 Dec: the brand-click hold)
   return UI_WORDS.test(text) && !DESIGN_MARK.test(text);
 }
 export const UI_REASON = 'this brief changes something the person will see, so an Opus UI/UX expert designs it first (subagent_type "expert"); then brief the builder with the expert\'s decisions under a line "Design decided:" — a builder applies a design, it never makes one';
@@ -161,3 +162,44 @@ export function meanwhileNote(tasks) {
 // ── 11. "it's running" must be true ─────────────────────────────────────────────────────────────────────────────
 export const RUNNING_RE = /\b(keeps? going|keep running|running now|is running|are running|is being \w+|are being \w+|going up now|is going up|I've (?:re)?started|I've just (?:re)?started|I'll (?:push|raise|start|check|send|run|fix|merge|mark)|overnight until)\b/i;
 export function needsAudit(text) { return hasClaim(text) || RUNNING_RE.test(String(text ?? '')); }
+
+// ── 12. speak only when it matters, and only what is checked (23 Dec) ───────────────────────────────────────────
+// Her draft for a turn is held, never streamed. One Opus pass decides BEFORE the person sees anything: is it worth their
+// attention, and is every fact in it backed by what she actually checked? Unchecked facts go back to her (hidden) to check
+// first; noise is dropped. The person never reads a correction, because nothing wrong was sent.
+export function speakPrompt({ draft, personAsked, evidence, final = false }) {
+  return `You are the last check before a busy person reads a message from their assistant. They hold five topics at once; every needless line costs them. You have no tools; judge only from what is below.
+
+THE PERSON'S LATEST MESSAGE${personAsked ? ' (still waiting for an answer)' : ' (already answered; this draft was NOT asked for)'}:
+"""${String(personAsked || '').slice(0, 3000)}"""
+
+THE ASSISTANT'S DRAFT:
+"""${String(draft).slice(0, 6000)}"""
+
+WHAT THE ASSISTANT KNOWS (the recent conversation, her notes, her own looks this session, the workers running now, recent worker reports):
+"""${String(evidence).slice(0, 30000)}"""
+
+Decide two things.
+1. SEND. If the person is waiting for an answer: send, but only the answer to their message, plus at most ONE line about another topic if something there is done, blocked on them, or went wrong for them. If nobody asked: send only if it tells them something is done (merged, live, sent), blocked and only they can unblock it, a decision only they can make, or a problem that affects them. Progress steps, "still running", "no change", "I checked…", "updating the cards", plans restated, repeats of what they were already told: never send.
+2. CHECKED (only if you would send). List the claims about how things stand RIGHT NOW that the evidence does not show or contradicts: something is done, merged, live, passing, running, ready, sent, on the clipboard, "checked just now", or what a file, plan or page currently says. Facts from the conversation or her notes (IDs, what someone asked, earlier decisions, how something works) are fine unless the evidence contradicts them. Her own plans and what she is about to do are fine. A worker's report counts for what its output shows, not for what it merely asserts about a plan, a file or production.
+
+${final ? 'THIS IS THE FINAL PASS: the assistant already had one round to check. In "text", remove every unchecked statement, or where the person needs it, keep it marked plainly as "not checked".\n' : ''}Answer JSON only: {"send": true|false, "unchecked": ["short statement", ...], "text": "the message to send: the draft trimmed to what passes rule 1, in the assistant's own words, nothing added; empty when send is false"}`;
+}
+/** → { send, unchecked[], text }. Unreadable → send the draft when the person is waiting, else drop it (never lose an answer, never add noise). */
+export function parseSpeak(out, { draft, waiting }) {
+  const m = String(out ?? '').match(/\{[\s\S]*\}/);
+  try {
+    const j = JSON.parse(m[0]);
+    const unchecked = Array.isArray(j.unchecked) ? j.unchecked.map(String).filter(Boolean).slice(0, 6) : [];
+    const send = waiting ? true : j.send === true;
+    const text = String(j.text || '').trim() || (send ? String(draft).trim() : '');
+    return { send, unchecked, text };
+  } catch {
+    return { send: !!waiting, unchecked: [], text: waiting ? String(draft).trim() : '' };
+  }
+}
+export function verifyNote(unchecked) {
+  return `<verify>Your last message was NOT sent: it states things you have not checked: ${unchecked.map((u) => `"${u}"`).join('; ')}. Check each one now at its source (GitHub, the file, the page, the running workers; a worker's word is not enough), then write the message again with only checked facts. Anything you cannot check: leave it out, or say plainly it is not checked. The person has seen nothing of it.</verify>`;
+}
+/** A brief that fixes a bug or a reviewer's finding is not new design: it never needs an expert first. */
+export const BUGFIX_RE = /\b(bug|must-fix|regression|broken|review (?:point|finding|fix)|holocron|reviewer|fix (?:the|a|its) (?:bug|crash|error|failing))\b/i;
