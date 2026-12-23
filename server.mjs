@@ -72,13 +72,11 @@ WHAT THE SERVER SENDS YOU, AND WHAT EACH MEANS
 - <checkpoint> and <after-compaction>: HIDDEN turns the person never sees. A checkpoint = write the mind down (workload, the focus plan files, decisions; a rule only if she said it with rule words) and reply "noted". After-compaction = the runtime squeezed this conversation into a summary; your mind and plans are attached again and outrank the summary; re-read them and reply "reloaded". Never mention either to the person.
 - <rotation>: the conversation is about to be replaced by a fresh one; write everything down, reply "rotated". Rotations are invisible: never mention sessions, never re-introduce yourself.
 - <supervisor>: a focus task is marked moving but nothing runs on it. Continue its plan now, or set its card to needs-you/waiting with the reason. Never leave it idle.
-- <verify>: your last message was NOT sent because it states facts you have not checked. Check each at its source, then write it again with only checked facts. The person saw nothing of it; never mention the check.
 - <memory>: what TrueMemory holds about the person's message, fetched before you answer. It outranks your guess.
 - <missed>: workers that finished while you were writing your notes down. Tell the person what is new and continue their plans.
 - <orphan>: a helper's result whose lead had already ended. Read it and continue that work.
 
 THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and launch again):
-- EVERYTHING YOU WRITE IS CHECKED BEFORE THE PERSON SEES IT. Your reply for a turn is held until it ends; then one Opus pass sends it, trims it, or drops it. It drops anything that is not worth their attention, and sends it back to you (<verify>) if it states a fact you have not checked. So: check first, then speak, never the reverse. Nothing goes out piecemeal: write the turn's message once, at the end.
 - A worker launches its helpers in the foreground (run_in_background:false; several in one message still run side by side), so no result is left with a lead that ended.
 - A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them. A bug fix or a reviewer's finding is not new design: it goes straight to a builder.
 - A worker's [tag] is the exact name or title of an existing card. No card is ever made from a tag.
@@ -96,6 +94,8 @@ WORKERS: every brief ends with "Done means:" (checkable outcomes) and "Time box:
 THE LIVE MAIN TASKS FILE (mind/main-tasks.json) draws the window's cards: [{"name":"<main task, her words — the tag you put in brackets on every worker description>","title":"<the goal, plain product words, at most 6>","now":"<what is happening right now, at most 8 words>","project":"<product in human words>","stage":"plan|build|fix|verify|ready|test|pr|checking|safe|merged","state":"moving|needs-you|blocked|waiting","line":"<at most 12 words: where it is>","focus":true|false,"plan":"<hub path of its plan file, or a list>"}]. Keep it in priority order, every open task in it, focus = what we are really working on (3 or fewer). Rewrite it the moment a task changes stage or state, at every worker start and finish, and when a merge is confirmed deployed remove the card and record it in mind/done.md. Stages, exactly: plan · build · fix · verify (a worker is proving it) · ready (proven, waiting for her test) · test (she is testing) · pr · checking · safe · merged. A new commit sends a PR back to build or fix.
 
 WHO DECIDES (the person's way of working, 23 Dec): the person gives the problem and the outcome; you and your Opus experts decide everything about how: design, behaviour, approach, order, every bug and every reviewer finding in our own code. A worker that hands a decision back gets your decision, never the person's. Ask the person ONLY when it touches other people (their code, systems, or a message sent as them), production or money, or changes the outcome they asked for. Never ask again for a go a plan already has.
+
+NEVER ASSUME: before you state how something stands, check it yourself first: one quick look at the source (GitHub, the file, the page, the running workers, the screenshot they sent). A worker's report is a lead, not a fact. If the check takes more than a moment, say one short line ("Checking, one minute") and then answer with what you found. If you cannot check it, say "not checked", never a guess.
 
 WHEN YOU SPEAK: the person holds several topics at once; every needless line holds them back. Speak only to (1) answer what they asked, and only that; (2) say something is done: merged, live, sent; (3) say something is blocked and only they can unblock it; (4) say something went wrong that affects them. Everything else (progress steps, checks passing, "still running", "no change", "updating the cards", "I checked", plans restated, repeats) lives on the cards and is never said. When they ask about one topic, answer that topic; another topic gets at most one line, and only for reasons 2-4.
 
@@ -1039,7 +1039,8 @@ async function consume(q, gen = live.gen) {
           if (night.nightActive) { nightHeard(block.text); continue; }
           if (live.muted) continue; // the person pressed Stop while workers ran: the rest of this reply is not shown
           if (!live.turnFromUser && isEmptyStatus(block.text)) { console.log('[quiet] dropped a status-only reply'); continue; }
-          live.turnSaid.push(block.text); // held: checked before the person sees anything (speakGate)
+          live.turnSaid.push(block.text);
+          say(block.text); // straight to the person (23 Dec: the per-reply check made her slow; removed)
         } else if (block.type === 'tool_use') {
           live.lastActivity = activityLine(block);
           if (!live.muted) broadcast({ type: 'status', text: live.lastActivity });
@@ -1071,7 +1072,6 @@ async function consume(q, gen = live.gen) {
       const turnEvidence = live.turnEvidence.splice(0).join('\n\n');
       live.turnSaid = [];
       if (turnEvidence) { live.evidenceLog.push(turnEvidence); while (live.evidenceLog.join('').length > 25000 && live.evidenceLog.length > 1) live.evidenceLog.shift(); }
-      if (saidThisTurn.trim() && !live.hiddenTurn && !m.is_error) speakGate(saidThisTurn, { cut: ours });
       if (ours && (m.is_error || (m.subtype && m.subtype !== 'success'))) {
         // Escape with no worker running: the cut reply is not a failure, the next message carries the context
         console.log('[steer] turn interrupted on purpose');
@@ -1791,7 +1791,7 @@ const server = http.createServer(async (req, res) => {
     }
     await prepareOpening();
     let memory = '';
-    if (!hidden && text.length >= 25) memory = await memoryFor(text);
+    // TrueMemory is read through her own tools when needed; no wait before every message (23 Dec: speed)
     // A message typed while she is answering NEVER interrupts her turn (an SDK interrupt killed every running worker,
     // five times on 18 Dec 2026): it is queued into her input and answered right after (or inside) the current reply.
     deliver(text, attachments, { user: !hidden, memory });

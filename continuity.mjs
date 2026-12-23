@@ -97,7 +97,7 @@ export function bootCheck(entries) {
 }
 
 // ── write-down checkpoints and the reset she must re-read after ───────────────────────────────────────────────
-export const CHECKPOINT_EVERY = 80000; // tokens of growth between hidden write-downs
+export const CHECKPOINT_EVERY = 120000; // tokens of growth between hidden write-downs
 export const CHECKPOINT_IDLE_MS = 45 * 1000; // quiet for this long (no message, no worker event) before one runs
 
 /** Should a hidden checkpoint turn run now? Only between turns, on a quiet moment, never while rotating or with input waiting. */

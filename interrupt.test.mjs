@@ -147,7 +147,6 @@ test('a message sent while she answers never interrupts: it is queued and answer
   const s = await startServer(t);
   await s.post('/message', { text: 'slow with worker' });
   await s.until(async () => (await s.health()).workers === 1);
-  assert.deepEqual(s.said(), [], 'a reply is held until its turn ends, then checked (23 Dec)');
   await s.post('/message', { text: 'and also this' });
   await sleep(200);
   assert.deepEqual(s.read('interrupt'), [], 'no SDK interrupt for a message');
@@ -155,7 +154,7 @@ test('a message sent while she answers never interrupts: it is queued and answer
   assert.equal((await s.health()).workers, 1, 'the worker is still running');
   s.release();
   await s.until(() => s.said().some((x) => x.startsWith('ANSWER')));
-  assert.deepEqual(s.said(), ['PART ONE\nPART TWO', 'ANSWER and also this'], 'the first reply arrives whole, then the new message is answered');
+  assert.deepEqual(s.said(), ['PART ONE', 'PART TWO', 'ANSWER and also this'], 'the first reply finished, then the new message was answered');
   const chat = s.read('chat');
   assert.equal(chat.length, 2);
   assert.doesNotMatch(chat[1], /<interrupted>/, 'nothing was cut, so no interrupted note');
@@ -172,7 +171,7 @@ test('Stop while a worker runs: no interrupt, the rest of the reply is hidden, t
   s.release();
   await sleep(300);
   assert.deepEqual(s.read('interrupt'), [], 'no SDK interrupt while a worker runs');
-  assert.deepEqual(s.said(), [], 'nothing of a stopped reply reaches the window (it was still held)');
+  assert.ok(!s.said().includes('PART TWO'), 'nothing after the Stop reaches the window');
   assert.equal((await s.health()).workers, 1, 'the worker kept running');
   await s.post('/message', { text: 'next one' });
   await s.until(() => s.said().some((x) => x.startsWith('ANSWER')));
