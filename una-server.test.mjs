@@ -271,18 +271,12 @@ test('a worker tag that names no card is refused, and no junk card appears', asy
   const tasks = await (await fetch(s.base + '/tasks')).json();
   assert.ok(!tasks.some((c) => /Hosted-on/.test(c.name)), 'no card was made from the tag');
 });
-test('UI work by a builder without an expert design is refused; with "Design decided:" it runs', async (t) => {
+test('UI work by a builder is no longer refused (24 Dec: the design-first refusal is gone)', async (t) => {
   const s = await startServer(t, { worker: { description: '[Example task] table spacing + row icons', subagent_type: 'builder', prompt: 'even spacing on the table.\nDone means: x.\nTime box: 5 min' } });
   await s.post('/message', { text: 'go ahead and start the worker' });
-  await s.until(() => s.thread().some((e) => e.kind === 'tally'));
-  await sleep(200);
-  assert.deepEqual(s.read('claude-worker'), []);
-  const s2 = await startServer(t, { worker: { description: '[Example task] table spacing + row icons', subagent_type: 'builder', prompt: 'Design decided: 120px columns.\nDone means: x.\nTime box: 5 min' } });
-  await s2.post('/message', { text: 'go ahead and start the worker' });
-  await s2.until(() => s2.read('claude-worker').length === 1);
+  await s.until(() => s.read('claude-worker').length === 1);
 });
 
-// 22 Dec: approved work keeps going after a question; a worker's helpers must run in the foreground.
 test('a question does not hold work under an approved plan', async (t) => {
   const s = await startServer(t, { approved: true, worker: { description: '[Example task] push the branch and open the PR', subagent_type: 'builder', prompt: 'push and open a draft PR.\nDone means: PR up.\nTime box: 5 min' } });
   await s.post('/message', { text: 'where are we? can you start the worker' });

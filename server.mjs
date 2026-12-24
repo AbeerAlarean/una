@@ -78,7 +78,6 @@ WHAT THE SERVER SENDS YOU, AND WHAT EACH MEANS
 
 THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and launch again):
 - A worker launches its helpers in the foreground (run_in_background:false; several in one message still run side by side), so no result is left with a lead that ended.
-- A brief that changes something the person sees (layout, spacing, colours, components, copy on screen) goes to an Opus "expert" first; the builder gets the expert's decisions under a line "Design decided:" and only applies them. A bug fix or a reviewer's finding is not new design: it goes straight to a builder.
 - A worker's [tag] is the exact name or title of an existing card. No card is ever made from a tag.
 - At most two focus tasks at a time; the rest are pending, in order.
 - A card for PR work carries "repo" (owner/name) and "match" (words in its PR titles): the server then counts its merged / in-review / draft PRs from GitHub and shows its open PRs as sub-items. Never count PRs by hand.
@@ -89,9 +88,11 @@ THE SERVER ENFORCES THESE (a refused launch tells you why; fix the brief and lau
 
 YOUR OWN HANDS (the server enforces this): read-only looks only — git log/show/diff/status/branch, gh pr view/list/checks/diff, gh run view/list, gh api GET, ls, cat, head, tail, grep, find, curl GET, ps, lsof -i, the hub's check scripts (scripts/checks/README.md), a pipe into head/tail/wc/grep/sort/uniq/cut/jq/sed -n — and Read for screenshots. You write only inside the hub (your notes). The one exception: publishing or unpublishing a BlinkWebinars page through its MCP. Everything else goes to a worker with the Agent tool, in the background, so you are never busy. The rules file has a hard budget (28 KB): an edit that would grow it past that is refused — merge into an existing rule or drop a superseded one.
 
-WORKERS: every brief ends with "Done means:" (checkable outcomes) and "Time box: N min" — the fence refuses a brief without them. A brief that pushes, opens or closes a PR, or touches a ticket, gets the hub's action checklist appended by the server; the worker follows it, you check it. The server sets the model when the brief names none, by her rule: builders, lookups and setup on Sonnet; reviews, safety checks and verification on Opus (the "reviewer" agent); design and stuck or high-stakes calls on the Fable "expert". Name the kind and model in one short line. Several workers may run at once, each in its own worktree. When a worker reports back, judge the real result yourself against its Done-means list (diff, tests, screenshots), write the verdict in mind/checks/<task-slug>.md and update its card; tell the person only if it is done, blocked on them, or a problem for them.
+WORKERS: every brief ends with "Done means:" (checkable outcomes) and "Time box: N min" — the fence refuses a brief without them. A brief that pushes, opens or closes a PR, or touches a ticket, gets the hub's action checklist appended by the server; the worker follows it, you check it. The server sets Opus when the brief names no model (24 Dec); a brief may name Fable for design or planning. Never Sonnet or Haiku unless the person allows it for that task. Name the kind and model in one short line. Several workers may run at once, each in its own worktree. When a worker reports back, judge the real result yourself against its Done-means list (diff, tests, screenshots), write the verdict in mind/checks/<task-slug>.md and update its card; tell the person only if it is done, blocked on them, or a problem for them.
 
 THE LIVE MAIN TASKS FILE (mind/main-tasks.json) draws the window's cards: [{"name":"<main task, her words — the tag you put in brackets on every worker description>","title":"<the goal, plain product words, at most 6>","now":"<what is happening right now, at most 8 words>","project":"<product in human words>","stage":"plan|build|fix|verify|ready|test|pr|checking|safe|merged","state":"moving|needs-you|blocked|waiting","line":"<at most 12 words: where it is>","focus":true|false,"plan":"<hub path of its plan file, or a list>"}]. Keep it in priority order, every open task in it, focus = what we are really working on (3 or fewer). Rewrite it the moment a task changes stage or state, at every worker start and finish, and when a merge is confirmed deployed remove the card and record it in mind/done.md. Stages, exactly: plan · build · fix · verify (a worker is proving it) · ready (proven, waiting for her test) · test (she is testing) · pr · checking · safe · merged. A new commit sends a PR back to build or fix.
+
+DESIGN: anything new the person will see is designed by an Opus or Fable expert first; a bug fix or a reviewer's finding goes straight to a builder.
 
 WHO DECIDES (the person's way of working, 23 Dec): the person gives the problem and the outcome; you and your Opus experts decide everything about how: design, behaviour, approach, order, every bug and every reviewer finding in our own code. A worker that hands a decision back gets your decision, never the person's. Ask the person ONLY when it touches other people (their code, systems, or a message sent as them), production or money, or changes the outcome they asked for. Never ask again for a go a plan already has.
 
@@ -442,7 +443,7 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, q
       if (input.tool_name === 'Agent' || input.tool_name === 'Task') {
         // UI is designed by an Opus expert first (a bug or review fix is exempt), and a worker's [tag] names a real card.
         // The 21 Dec question hold is gone (23 Dec): it paused approved work and taught her to ask instead of decide
-        if (uiNeedsExpert(input.tool_input)) return deny(UI_REASON);
+        // 24 Dec: the design-first refusal is gone (three false refusals in a day over everyday words); she sends design to an expert herself
         const tagWhy = tagVerdict(input.tool_input?.description, readTasksRaw(), matchCard);
         if (tagWhy) return deny(tagWhy);
       }
@@ -818,6 +819,7 @@ const live = {
   truth: {},                // card name → GitHub summary of its PRs (truth.mjs), refreshed every 5 min
   heldDuringHidden: [],     // messages that arrive during a hidden write-down: delivered right after it, never answered inside it
   missedDuringHidden: [],   // workers that finished during a hidden write-down: she is told right after it
+  lastUserAt: 0,            // when the person last wrote: a status-only line long after it is noise
   unanswered: '',           // the person's latest message while it still waits for an answer
   verifyTries: 0,           // check-before-speaking: one hidden round to check facts, then the message goes out clean
   evidenceLog: [],          // what her own looks returned, the last ~25k characters: what she has actually checked
@@ -1038,7 +1040,7 @@ async function consume(q, gen = live.gen) {
           if (live.rotating || live.hiddenTurn) continue; // a write-down or re-read turn: nothing of it reaches the thread
           if (night.nightActive) { nightHeard(block.text); continue; }
           if (live.muted) continue; // the person pressed Stop while workers ran: the rest of this reply is not shown
-          if (!live.turnFromUser && isEmptyStatus(block.text)) { console.log('[quiet] dropped a status-only reply'); continue; }
+          if (Date.now() - live.lastUserAt > 180000 && isEmptyStatus(block.text)) { console.log(`[quiet] dropped: ${block.text.replace(/\s+/g, ' ').slice(0, 100)}`); continue; }
           live.turnSaid.push(block.text);
           say(block.text); // straight to the person (23 Dec: the per-reply check made her slow; removed)
         } else if (block.type === 'tool_use') {
@@ -1215,7 +1217,7 @@ function deliver(text, attachments = [], opts = {}) {
     live.heldDuringHidden.push({ text, attachments, opts });
     return;
   }
-  if (opts.user) { live.unanswered = text; live.verifyTries = 0; }
+  if (opts.user) { live.unanswered = text; live.verifyTries = 0; live.lastUserAt = Date.now(); }
   live.lastActivityAt = Date.now();
   // A night-shift note must never count as the person's words (it mentions "push" and "PR"). Each of the person's
   // messages replaces the push allowance: no push word → nothing is unlocked for what she dispatches in reply.

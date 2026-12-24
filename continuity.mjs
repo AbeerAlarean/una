@@ -197,15 +197,14 @@ export function steerNote({ how = 'sent', answering = '', doing = '', said = '' 
 
 // ── which model a worker gets when the brief names none ──────────────────────────────────────────────────────
 /** Her rule (16 Dec 21:48): building, setup and lookups on Sonnet; design and hard calls on Fable; reviews and checks on Opus. */
-export const MODEL_FOR = { reader: 'sonnet', builder: 'sonnet', reviewer: 'opus', expert: 'opus' }; // her rule 21 Dec: every decision and every expert on Opus
+export const MODEL_FOR = { reader: 'opus', builder: 'opus', reviewer: 'opus', expert: 'opus' }; // 24 Dec: a worker or helper that names no model runs on Opus (the Sonnet default kept beating her "Opus only")
 export const REVIEW_RE = /\b(review|reviewer|safety check|merge-safety|safe to merge|verify|verification|audit|holocron|behaviour pass|behavior pass|qa pass|check (?:the|this|every|all) (?:pr|diff|code|result))\b/i;
 /** The model a worker should run on: the brief's own, else by agent kind, else by what the brief is for. */
 export function workerModelFor(toolInput) {
   if (toolInput?.model) return toolInput.model;
   const t = toolInput?.subagent_type;
   if (t && MODEL_FOR[t]) return MODEL_FOR[t];
-  const text = `${toolInput?.description || ''}\n${toolInput?.prompt || ''}`;
-  return REVIEW_RE.test(text) ? 'opus' : 'sonnet';
+  return 'opus'; // 24 Dec: untyped helpers fell through to Sonnet here; everything without a model runs on Opus
 }
 
 // ── safety net: an interrupt of her turn can kill background workers (18 Dec 2026, five times in one day) ─────────

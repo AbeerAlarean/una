@@ -63,7 +63,7 @@ test('hook: a worker brief gets the cards appended AND the model default', async
   const hook = fenceHook(null, null, null, (ti) => hubContext(ti));
   const out = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] unpublish pages', prompt: 'Unpublish the Bacon locale slugs in blinkwork. Done means: x. Time box: 10 min' } });
   const ui = out.hookSpecificOutput.updatedInput;
-  assert.equal(ui.model, 'sonnet'); // her 16 Dec rule: building and mechanical actions on Sonnet; reviews on Opus (continuity.mjs)
+  assert.equal(ui.model, 'opus'); // 24 Dec: everything without a model runs on Opus
   assert.match(ui.prompt, /^Unpublish the Bacon locale slugs in blinkwork\. Done means: x\. Time box: 10 min\n\n--- Context from una's notes \(read first\) ---\n### cards\/storyblok\.md\n# Storyblok card/);
   assert.match(ui.prompt, /### mind\/repos\/blinkwork\.md/);
   assert.equal(ui.description, '[BlinkWork] unpublish pages');
@@ -71,7 +71,7 @@ test('hook: a worker brief gets the cards appended AND the model default', async
   assert.equal(reader.hookSpecificOutput.updatedInput.model, undefined); // named agents keep their own model
   assert.match(reader.hookSpecificOutput.updatedInput.prompt, /Storyblok card/);
   const plain = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'nothing matches here. Time box: 5 min' } });
-  assert.deepEqual(plain.hookSpecificOutput.updatedInput, { description: 'x', prompt: 'nothing matches here. Time box: 5 min', model: 'sonnet' });
+  assert.deepEqual(plain.hookSpecificOutput.updatedInput, { description: 'x', prompt: 'nothing matches here. Time box: 5 min', model: 'opus' });
   const review = await hook({ tool_name: 'Agent', tool_input: { description: '[BlinkWork] merge-safety check on #151', prompt: 'nothing matches here. Time box: 5 min' } });
   assert.equal(review.hookSpecificOutput.updatedInput.model, 'opus'); // a review or check brief runs on Opus
   const opus = await hook({ tool_name: 'Agent', tool_input: { description: 'x', model: 'opus', prompt: 'nothing. Time box: 5 min' } });

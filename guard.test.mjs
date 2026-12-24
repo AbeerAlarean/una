@@ -128,3 +128,11 @@ test('a bug or reviewer fix skips the design step (the 23 Dec brand-click hold)'
   assert.equal(uiNeedsExpert({ subagent_type: 'builder', description: '[Funnel kit] new table spacing', prompt: 'even spacing' }), true);
   assert.ok(BUGFIX_RE.test('a reviewer finding'));
 });
+
+// 24 Dec: progress lines nobody asked for are dropped; anything done, blocked or wrong is kept.
+test('progress noise is dropped, results are kept (24 Dec real lines)', () => {
+  for (const s of ['The BlinkWork move is in its final side-by-side test run. I\'ll check the results myself once it finishes.', 'The BlinkWork move is still running its last build and test pass.', 'Now the check file, the gates part, and the card.', 'No change since 10:12.'])
+    assert.equal(isEmptyStatus(s), true, s);
+  for (const s of ['The BlinkWork move is ready on your machine. Nothing is pushed.', 'Part 1 merged at 10:12.', 'Blocked: the worker needs your key.', 'The build failed on lint; fixing it now.'])
+    assert.equal(isEmptyStatus(s), false, s);
+});

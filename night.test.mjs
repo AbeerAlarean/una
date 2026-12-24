@@ -64,7 +64,7 @@ eq('opus costs more than sonnet', usageUnits('claude-opus-5-5', { output_tokens:
 // ── worker model enforcement ──
 const hook = fenceHook('go', () => false);
 const out = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'p\nTime box: 10 min' } });
-eq('general-purpose builds on Sonnet (her 16 Dec rule; reviews go to Opus)', out.hookSpecificOutput?.updatedInput?.model, 'sonnet');
+eq('general-purpose runs on Opus (24 Dec)', out.hookSpecificOutput?.updatedInput?.model, 'opus');
 const rv = await hook({ tool_name: 'Agent', tool_input: { description: '[x] code review PR #1', prompt: 'p\nTime box: 10 min' } });
 eq('a review brief gets Opus', rv.hookSpecificOutput?.updatedInput?.model, 'opus');
 const noBox = await hook({ tool_name: 'Agent', tool_input: { description: 'x', prompt: 'p' } });
@@ -76,10 +76,10 @@ eq('an explicit model is kept', keep.hookSpecificOutput?.updatedInput, undefined
 const rd = await hook({ tool_name: 'Agent', tool_input: { description: 'x', subagent_type: 'reader', prompt: 'Time box: 10 min' } });
 eq('named crew member untouched', rd.hookSpecificOutput?.updatedInput, undefined);
 const wk = await hook({ tool_name: 'Agent', tool_input: { description: 'x', run_in_background: false }, agent_id: 'w1' });
-eq("a worker's own sub-worker follows the same rule", wk.hookSpecificOutput?.updatedInput?.model, 'sonnet');
+eq("a worker's own sub-worker follows the same rule", wk.hookSpecificOutput?.updatedInput?.model, 'opus');
 const blocked = await fenceHook('go', () => true)({ tool_name: 'Agent', tool_input: { description: 'x' } });
 eq('no new workers once the night share is used', blocked.hookSpecificOutput?.permissionDecision, 'deny');
-eq('label for a model-less worker', defaultWorkerModel({ description: 'x' }), 'sonnet');
+eq('label for a model-less worker', defaultWorkerModel({ description: 'x' }), 'opus');
 eq('label for a model-less reviewer', defaultWorkerModel({ subagent_type: 'reviewer' }), 'opus');
 
 // ── night shift: a normal branch push and PR are allowed; main / force / merge stay denied ──

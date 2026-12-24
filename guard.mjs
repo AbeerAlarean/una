@@ -133,7 +133,13 @@ export function auditNote(a) {
 export function isEmptyStatus(text) {
   const t = String(text ?? '').trim();
   const m = t.match(/^no change(?: since [^.\n]{0,40})?\.?(?:\s+(.{0,180}))?$/is);
-  return !!m && (!m[1] || /\bstill\b/i.test(m[1])) && t.length < 240;
+  if (m && (!m[1] || /\bstill\b/i.test(m[1])) && t.length < 240) return true;
+  // 24 Dec: "still running", "isn't ready yet", "now the card…": progress nobody asked for. Never a line that reports
+  // something done, blocked, needing the person, or gone wrong.
+  if (t.length > 300) return false;
+  if (/\b(merged|is live|are live|done|finished|ready on|ready for you|passed|blocked|need(?:s)? you|your call|your go|failed|broke|error|stuck|wrong)\b/i.test(t)) return false;
+  return /\b(still (?:running|going|in progress|being|working|waiting)|(?:isn't|is not|aren't|are not) ready yet|is running now|keeps? (?:going|running)|once (?:it|they) finish(?:es)?|when (?:it|they) finish(?:es)?|is in its (?:final|last))\b/i.test(t)
+    || /^now (?:the|i'm|i am|updating|writing|checking)\b/i.test(t);
 }
 
 // ── 8. approved work never waits on a question (22 Dec) ─────────────────────────────────────────────────────────

@@ -106,15 +106,16 @@ test('action briefs get the checklist once; others are untouched', () => {
   assert.ok(once.includes(ACTION_MARK) && once.includes('1. Size rechecked after EVERY commit') && once.includes('# card'));
   assert.equal(withActionChecklist(once), once, 'appended only once');
 });
-test("worker models follow her rule: build/setup/lookups on Sonnet, reviews and experts on Opus, the brief's own model wins", () => {
-  assert.equal(workerModelFor({ subagent_type: 'builder' }), 'sonnet');
-  assert.equal(workerModelFor({ subagent_type: 'reader' }), 'sonnet');
+test("worker models: anything that names no model runs on Opus (24 Dec), the brief's own model wins", () => {
+  assert.equal(workerModelFor({ subagent_type: 'builder' }), 'opus');
+  assert.equal(workerModelFor({ subagent_type: 'reader' }), 'opus');
   assert.equal(workerModelFor({ subagent_type: 'reviewer' }), 'opus');
   assert.equal(workerModelFor({ subagent_type: 'expert' }), 'opus'); // her rule 21 Dec: experts on Opus only
   assert.equal(workerModelFor({ subagent_type: 'builder', model: 'opus' }), 'opus');
   assert.equal(workerModelFor({ description: '[Kit] merge-safety check on #151', prompt: 'x' }), 'opus');
   assert.equal(workerModelFor({ description: '[Kit] code review PR #143', prompt: 'x' }), 'opus');
-  assert.equal(workerModelFor({ description: '[Kit] switch her stack', prompt: 'restart on port 3200' }), 'sonnet');
+  assert.equal(workerModelFor({ description: '[Kit] switch her stack', prompt: 'restart on port 3200' }), 'opus');
+  assert.equal(workerModelFor({ subagent_type: 'builder', model: 'sonnet' }), 'sonnet', 'an explicit choice is kept');
 });
 test('steer note: what she was answering, doing and had said, for a send-while-busy and for an Escape', async () => {
   const { steerNote } = await import('./continuity.mjs');
