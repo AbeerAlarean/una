@@ -209,3 +209,40 @@ export function verifyNote(unchecked) {
 }
 /** A brief that fixes a bug or a reviewer's finding is not new design: it never needs an expert first. */
 export const BUGFIX_RE = /\b(bug|must-fix|regression|broken|review (?:point|finding|fix)|holocron|reviewer|fix (?:the|a|its) (?:bug|crash|error|failing))\b/i;
+
+// ── 13. merging (24 Dec): she merges an approved PR herself, inside these guardrails ─────────────────────────────
+// The person's rules: a human approved it; it's really safe (nothing live changes unless that is the PR's purpose; it
+// relies on no setting nobody has configured yet). The server checks what it can see on GitHub; the safety judgement is
+// hers, written in the PR's check file. Anything that relies on someone else, she leaves for the person to merge.
+/** → { pr, repo } from a single `gh pr merge` command, or { why } when the command is not one plain merge. */
+export function parseMerge(cmd) {
+  const c = String(cmd || '').trim();
+  if (!/\bgh\s+pr\s+merge\b/.test(c)) return null;
+  if (/[;&|`$]|\n/.test(c)) return { why: 'a merge runs as one plain command on its own: `gh pr merge <number> --repo owner/name --squash` (nothing chained)' };
+  if (/--admin\b/.test(c)) return { why: 'never merge with admin rights: that skips a required review. Leave it for the person' };
+  const url = c.match(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/);
+  const repoFlag = c.match(/(?:--repo|-R)\s+([\w.-]+\/[\w.-]+)/);
+  const num = c.match(/\bmerge\s+#?(\d+)\b/);
+  const pr = url ? url[2] : num ? num[1] : null;
+  const repo = url ? url[1] : repoFlag ? repoFlag[1] : null;
+  if (!pr || !repo) return { why: 'name the PR and the repo exactly: `gh pr merge <number> --repo owner/name`' };
+  return { pr, repo, auto: /--auto\b/.test(c) };
+}
+const BOT = (login, type) => /\[bot\]$|bot$/i.test(String(login || '')) || String(type || '') === 'Bot';
+/** GitHub's view of the PR (gh pr view --json …) → null when it may merge, else the reason. */
+export function mergeVerdict(v, { auto = false } = {}) {
+  if (!v) return 'could not read the PR from GitHub, so it cannot be checked: leave it for the person';
+  if (v.isDraft) return 'it is still a draft';
+  if (v.state && v.state !== 'OPEN') return `it is ${String(v.state).toLowerCase()}, not open`;
+  const humanApproved = (v.reviews || []).some((r) => r.state === 'APPROVED' && !BOT(r.author?.login, r.author?.__typename));
+  if (!humanApproved) return 'no person has approved it yet (a bot approval does not count): wait for a human approval, or leave it for the person';
+  if (v.reviewDecision === 'CHANGES_REQUESTED') return 'a reviewer requested changes';
+  if (v.mergeable === 'CONFLICTING') return 'it has conflicts with its base';
+  const checks = v.statusCheckRollup || [];
+  const failed = checks.filter((s) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(String(s.conclusion || s.state)));
+  if (failed.length) return `checks failing: ${failed.map((s) => s.name || s.context).slice(0, 4).join(', ')}`;
+  const pending = checks.filter((s) => !s.conclusion && ['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED'].includes(String(s.status || s.state)));
+  if (pending.length && !auto) return 'checks still running: wait until they pass (or use --auto so GitHub merges when they do)';
+  return null;
+}
+export const MERGE_SAFETY_REASON = 'before merging, write in the PR\'s check file (mind/checks/) a line "Safe to merge #<number>: yes" with why: nothing live changes unless that is the PR\'s purpose, and it relies on no setting or secret nobody has configured yet. If it relies on someone else, do not merge: leave it for the person and tell them why';

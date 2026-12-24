@@ -136,3 +136,26 @@ test('progress noise is dropped, results are kept (24 Dec real lines)', () => {
   for (const s of ['The BlinkWork move is ready on your machine. Nothing is pushed.', 'Part 1 merged at 10:12.', 'Blocked: the worker needs your key.', 'The build failed on lint; fixing it now.'])
     assert.equal(isEmptyStatus(s), false, s);
 });
+
+// 24 Dec: she merges approved PRs herself, inside the person's guardrails.
+import { parseMerge, mergeVerdict } from './guard.mjs';
+test('merge commands: one plain merge with PR and repo named; never admin, never chained', () => {
+  assert.deepEqual(parseMerge('gh pr merge 207 --repo mindvalley-ai/env-adstudio --squash'), { pr: '207', repo: 'mindvalley-ai/env-adstudio', auto: false });
+  assert.deepEqual(parseMerge('gh pr merge https://github.com/mindvalley-ai/blinkwebinars/pull/410 --squash --auto'), { pr: '410', repo: 'mindvalley-ai/blinkwebinars', auto: true });
+  assert.match(parseMerge('gh pr merge 207 --repo a/b --admin').why, /admin/);
+  assert.match(parseMerge('gh pr merge 207 --repo a/b && gh pr merge 208 --repo a/b').why, /one plain command/);
+  assert.match(parseMerge('gh pr merge 207').why, /name the PR and the repo/);
+  assert.equal(parseMerge('gh pr view 207'), null);
+});
+test('merge verdict: a human approval, no conflicts, checks passing', () => {
+  const ok = { state: 'OPEN', isDraft: false, reviews: [{ state: 'APPROVED', author: { login: 'sam-dev' } }], mergeable: 'MERGEABLE', statusCheckRollup: [{ name: 'Test', conclusion: 'SUCCESS' }] };
+  assert.equal(mergeVerdict(ok), null);
+  assert.match(mergeVerdict({ ...ok, reviews: [{ state: 'APPROVED', author: { login: 'holocron[bot]' } }] }), /no person has approved/);
+  assert.match(mergeVerdict({ ...ok, isDraft: true }), /draft/);
+  assert.match(mergeVerdict({ ...ok, mergeable: 'CONFLICTING' }), /conflicts/);
+  assert.match(mergeVerdict({ ...ok, statusCheckRollup: [{ name: 'Lint', conclusion: 'FAILURE' }] }), /Lint/);
+  assert.match(mergeVerdict({ ...ok, statusCheckRollup: [{ name: 'Build', status: 'IN_PROGRESS' }] }), /still running/);
+  assert.equal(mergeVerdict({ ...ok, statusCheckRollup: [{ name: 'Build', status: 'IN_PROGRESS' }] }, { auto: true }), null);
+  assert.match(mergeVerdict({ ...ok, reviewDecision: 'CHANGES_REQUESTED' }), /requested changes/);
+  assert.match(mergeVerdict(null), /could not read/);
+});

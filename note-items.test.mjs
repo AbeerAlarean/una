@@ -27,12 +27,12 @@ function renderNoteWith(tasks) {
     nbEl: { innerHTML: '' },
     noteCol: { classList: { contains: () => false } },
     document: { getElementById: () => ({ textContent: '' }) },
-    noteHideLow: false, lastAllTasks: tasks, lastDone: [],
+    lastAllTasks: tasks, lastDone: [],
   };
   vm.createContext(ctx);
   // any note* helper the page defines (e.g. a sub-item list builder) comes along
   const extra = [...html.matchAll(/^function (note\w+)\(/gm)].map((m) => fnSource(m[1])).join('\n');
-  vm.runInContext([constLine('STAGE_LABEL'), fnSource('esc'), fnSource('nbDate'), fnSource('nbStatus'), extra, fnSource('renderNote'), 'renderNote();'].join('\n'), ctx);
+  vm.runInContext([constLine('STAGE_LABEL'), constLine('LISTS'), fnSource('listOf'), fnSource('groupTasks'), fnSource('nowOf'), fnSource('esc'), fnSource('nbDate'), fnSource('nbStatus'), extra, fnSource('renderNote'), 'renderNote();'].join('\n'), ctx);
   return ctx.nbEl.innerHTML;
 }
 
@@ -60,4 +60,25 @@ test('the Today note: a card without items renders exactly one row, no sub-list'
 test('sub-items escape their text', () => {
   const out = renderNoteWith([card({ items: [{ name: '<b>x</b>', stage: 'build', state: 'moving', now: '' }] })]);
   assert.match(out, /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
+test('the Today note: three lists in order — Ongoing, On hold, Waiting on others — each with its count', () => {
+  const out = renderNoteWith([
+    card({ name: 'w', title: 'Waits on Don', state: 'waiting', focus: false }),
+    card({ name: 'h', title: 'Parked for later', state: 'needs-you', focus: false }),
+    card({ name: 'o', title: 'Being built', state: 'moving', focus: true }),
+    card({ name: 'h2', title: 'Also parked', state: 'needs-you', focus: false }),
+  ]);
+  const at = (s) => out.indexOf(s);
+  assert.ok(at('Ongoing') >= 0 && at('Ongoing') < at('Being built'));
+  assert.ok(at('Being built') < at('On hold') && at('On hold') < at('Parked for later') && at('Parked for later') < at('Also parked'));
+  assert.ok(at('Also parked') < at('Waiting on others') && at('Waiting on others') < at('Waits on Don'));
+  assert.match(out, /On hold <span class="c">2<\/span>/);
+  assert.match(out, /Waiting on others <span class="c">1<\/span>/);
+});
+
+test('the Today note shows the card line and never the "not checked yet" placeholder', () => {
+  const out = renderNoteWith([card({ line: 'Draft PR up, conflicts fixed', now: 'Not checked yet \u2014 una is checking the result', stage: 'verify' })]);
+  assert.match(out, /Draft PR up, conflicts fixed/);
+  assert.doesNotMatch(out, /not checked yet|una is checking/i);
 });

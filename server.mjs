@@ -13,13 +13,13 @@ import { runCleanup, diffClosed, matchesTask, keptNote } from './cleanup.mjs';
 import { decideOpening, hubIsEmpty, RESTORE_NOTE } from './opening.mjs';
 import { buildContext, capInline, projectOutline, buildTopicNotes } from './context.mjs';
 import { doneToday } from './donetoday.mjs';
-import { slugOf, taskOfWorker, uncheckedTasks, overlayVerify, uncheckedNote, matchCard, loadNudge } from './checks.mjs';
+import { slugOf, taskOfWorker, uncheckedTasks, uncheckedNote, matchCard, loadNudge } from './checks.mjs';
 import { collapseRepeats, openWorkBlock, historyBlock, isUsageLimit } from './una-engine.mjs';
 import { cleanItems } from './items.mjs';
 import { workerStarted, workerFinished, workerUpdated, liveTasksChanged, conversationEnded, rememberEnded, runningWorkers } from './workers.mjs';
 import { parseResetTime, isAway, wakeDecision, capMath, weekWindow, createUsageMeter, dayKey, workDayKey, parseWrapHour, morningDue, wrapDecision, rotateDecision, askDue, DAY_TZ, loadHours, workState, nowLineText } from './night.mjs';
 import { timeBoxMs, hasTimeBox, NO_BOX_REASON, watchdogNotes, listeningPorts, restartNote, rotateSoonNote, morningRotateDue } from './watch.mjs';
-import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus, underApprovedPlan, HELPERS_REASON, missedNote, orphanNote, speakPrompt, parseSpeak, verifyNote } from './guard.mjs';
+import { isQuestionOnly, changesSomething, QUESTION_REASON, uiNeedsExpert, UI_REASON, tagVerdict, focusVerdict, textAfter, idleFocus, supervisorNote, hasClaim, auditPrompt, parseAudit, auditNote, isEmptyStatus, underApprovedPlan, HELPERS_REASON, missedNote, orphanNote, speakPrompt, parseSpeak, verifyNote, parseMerge, mergeVerdict, MERGE_SAFETY_REASON } from './guard.mjs';
 import { summarisePrs, truthLine, ghArgs, overlayTruth } from './truth.mjs';
 import { RULES_FILE, bootFile, plansBlock, bootCheck, checkpointDue, CHECKPOINT_EVERY, CHECKPOINT_PROMPT, afterCompactionPrompt, isRulesWrite, rulesWriteVerdict, isActionBrief, withActionChecklist, workerModelFor, MODEL_FOR, steerNote, diedOnInterrupt, cwdSlug } from './continuity.mjs';
 
@@ -164,7 +164,7 @@ function modelLabel(id) {
 const GIT = String.raw`\bgit(?:\s+-[Cc]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+`;
 // [pattern, why, the sentence she asks the person]
 const ALWAYS_BLOCKED = [
-  [/\bgh\s+pr\s+merge\b/, 'merging is always the person\'s click', 'Merge it yourself in GitHub when you are happy with it.'],
+  // gh pr merge is no longer always blocked (24 Dec): a worker may merge an approved PR inside the guardrails (mergeGate)
   [new RegExp(GIT + String.raw`push\b[^\n|;&]*\s(HEAD:)?(refs\/heads\/)?(main|master)\b(?![\w\/-])`), 'never push to main', 'Which feature branch should this go to? Main is never pushed.'],
   [new RegExp(GIT + String.raw`push\b[^\n|;&]*(--force|\s-f\b|\s\+)`), 'never force-push', 'Is a normal push to a fresh branch OK instead of a force-push?'],
   [/\bwukong\s+dev\s+config\s+push\b/, 'never push shared config', 'Run wukong dev config push yourself if you want the shared config changed.'],
@@ -391,6 +391,32 @@ export function topicNotes(text, hub = HUB_DIR, sent = null) {
     readCheck: (s) => rd(`mind/checks/${path.basename(s)}.md`), decisionsText: rd('mind/decisions.md') || '', sent,
   });
 }
+/**
+ * The merge guardrails (24 Dec 2026, the person's words): a human approved it; nothing live changes unless that is the
+ * PR's purpose and it relies on no setting nobody configured yet (her written safety line); no draft, no conflicts, checks
+ * passing; never admin. → null when it may merge, else why not.
+ */
+async function mergeGate(m) {
+  if (m.why) return m.why;
+  let safe = false;
+  try {
+    const re = new RegExp(`safe to merge #?${m.pr}\\b[^\\n]*:\\s*yes`, 'i');
+    for (const f of fs.readdirSync(CHECKS_DIR)) {
+      if (f.endsWith('.md') && re.test(fs.readFileSync(path.join(CHECKS_DIR, f), 'utf8'))) { safe = true; break; }
+    }
+  } catch {}
+  if (!safe) return MERGE_SAFETY_REASON.replace('<number>', m.pr);
+  const v = await new Promise((resolve) => {
+    execFile('gh', ['pr', 'view', m.pr, '--repo', m.repo, '--json', 'state,isDraft,reviews,reviewDecision,mergeable,statusCheckRollup'], { timeout: 30000 }, (err, out) => {
+      if (err) return resolve(null);
+      try { resolve(JSON.parse(out)); } catch { resolve(null); }
+    });
+  });
+  const why = mergeVerdict(v, { auto: m.auto });
+  console.log(`[merge] #${m.pr} ${m.repo}: ${why ? `refused: ${why}` : 'allowed (human-approved, safe line written, checks clean)'}`);
+  return why;
+}
+
 /** The rule for una: { ok: true } for a read-only look, else { ok: false, reason } — the exact text Claude's una is shown. */
 export function eyesVerdict(cmd) {
   const blocked = blockedBy(cmd);
@@ -463,6 +489,11 @@ export function fenceHook(recentUserText, nightBlock, gate, contextFor, heavy, q
     if ((input.tool_name === 'Agent' || input.tool_name === 'Task') && input.tool_input?.run_in_background !== false) return deny(HELPERS_REASON, worker);
     if (input.tool_name !== 'Bash') return withModel(input);
     const cmd = String(input.tool_input?.command || '');
+    const merge = parseMerge(cmd);
+    if (merge) {
+      const why = await mergeGate(merge);
+      return why ? deny(`not merged: ${why}`, worker) : {};
+    }
     const blocked = blockedBy(cmd);
     if (blocked) return deny(blocked.why, { ...worker, ask: blocked.ask });
     return {};
@@ -666,11 +697,11 @@ function mainTasks(keepMerged = false) {
       runningOn.set(card, (runningOn.get(card) || 0) + 1);
     }
   }
-  const unchecked = new Set(uncheckedNow().map((t) => slugOf(t.name)));
   return tasks.slice(0, 40).filter((t) => keepMerged || String(t?.stage) !== 'merged').map((raw) => {
     const t = overlayTruth(raw, live.truth[String(raw?.name || '')]); // GitHub's counts in front of her line (truth.mjs)
     const name = String(t?.name || '').slice(0, 60);
-    return overlayVerify({
+    // the window shows her card as written; an unchecked result is her turn's <unchecked> note, never a label on the card
+    return {
       name,
       title: String(t?.title || '').slice(0, 70),
       now: String(t?.now || '').slice(0, 90),
@@ -682,7 +713,7 @@ function mainTasks(keepMerged = false) {
       subtasks: cleanSubtasks(t?.subtasks),
       items: cleanItems(t?.items),
       running: runningOn.get(raw) || 0,
-    }, unchecked.has(slugOf(name)));
+    };
   });
 }
 /** A worker started on "[Task] …" and that task has no card yet → add it, so nothing runs unseen. */
